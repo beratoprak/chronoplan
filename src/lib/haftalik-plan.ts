@@ -63,6 +63,12 @@ export interface PlanGirdisi {
   bitis: string;
   /** Ders → hedef doğru (v5, nottan). Yoksa her ders `VARSAYILAN_HEDEF`. */
   hedefler?: Map<string, number>;
+  /**
+   * Tarih → gün kısıtı (v5, beyin sohbeti): "bos" o gün çalışma yok, "hafif"
+   * tek ders ve yarım iş. Konu atılmaz; iş öbür günlere dağılır. Sınav ve
+   * tekrar günlerine uygulanmaz.
+   */
+  kisitlar?: Map<string, "bos" | "hafif">;
   /** Günlük bütçeyi sabitlemek için (test). Yoksa kalan işe göre hesaplanır. */
   gunlukDakika?: number;
   /** Konu → süre çarpanı (Faz G'de Gemini tahmini). Yoksa 1. */
@@ -335,7 +341,10 @@ export function haftalikPlanKur(g: PlanGirdisi): HaftalikPlan {
     tekrarGunu = KURTARMA_TEKRAR_GUNU;
     W = calismaGunleri(tekrarGunu).length;
   }
-  const pazarlar = calismaGunleri(tekrarGunu).filter((d) => d.getDay() === 0).length;
+  const kisit = (d: Date) => g.kisitlar?.get(tarihStr(d));
+  const pazarlar = calismaGunleri(tekrarGunu).filter((d) => d.getDay() === 0 && !kisit(d)).length;
+  // Kısıtlı günler kapasiteden düşer: boş gün tam, hafif gün yarım.
+  const kisitKaybi = calismaGunleri(tekrarGunu).reduce((n, d) => n + (kisit(d) === "bos" ? 1 : kisit(d) === "hafif" ? 0.5 : 0), 0);
   /** Ders listesi tekrar satırı olarak. */
   const tekrarSatirlari = (kodlar: string[]) => tekrarDersleri(units, 0, kodlar.length, kodlar);
   /** Oturumu o gün olan dersler, oturum sırasıyla. */
@@ -346,9 +355,9 @@ export function haftalikPlanKur(g: PlanGirdisi): HaftalikPlan {
   const kalanIs = tamamiIcin;
 
   // Boş gün: pazarlar çıkınca da yük rahatsa pazarlar boş.
-  const bosGun = (g.bosGun ?? "otomatik") === "otomatik" && W - pazarlar > 0
-    && kalanIs / (W - pazarlar) <= RAHAT_DK;
-  const etkinGun = Math.max(1, W - (bosGun ? pazarlar : 0));
+  const bosGun = (g.bosGun ?? "otomatik") === "otomatik" && W - pazarlar - kisitKaybi > 0
+    && kalanIs / (W - pazarlar - kisitKaybi) <= RAHAT_DK;
+  const etkinGun = Math.max(1, W - kisitKaybi - (bosGun ? pazarlar : 0));
   // Konular bütün alındığı için günler bütçeyi tam dolduramıyor: %15 pay.
   const butce = g.gunlukDakika ?? sinirla((kalanIs / etkinGun) * 1.15);
 
@@ -388,11 +397,12 @@ export function haftalikPlanKur(g: PlanGirdisi): HaftalikPlan {
       dun = new Set();
       continue;
     }
-    if (bosGun && d.getDay() === 0) {
+    if (kisit(d) === "bos" || (bosGun && d.getDay() === 0)) {
       gunler.push({ tarih, tur: "bos", dersler: [] });
       dun = new Set();
       continue;
     }
+    const hafif = kisit(d) === "hafif";
     const ana = dersSirasi(dersler, dun, new Set(), hedefler)[0];
     if (!ana) {
       // Bütün konular bitti: kalan günler tekrar.
@@ -405,8 +415,9 @@ export function haftalikPlanKur(g: PlanGirdisi): HaftalikPlan {
       gunDersleri.push({ ders_kodu: ders.ders_kodu, tur: "konu", dakika: parcalar.reduce((n, p) => n + p.dakika, 0), parcalar });
     // Sıkışmada zincirli derste (Matematik) konu zinciri kopmasın: o gün üç konuya kadar.
     const zincir = kurtarma && ZINCIRLI_DERSLER.has(ana.ders_kodu);
-    ekle(ana, zincir ? konuAl(ana, Math.round(butce * 1.25), true, 3) : konuAl(ana, butce));
-    let kalan = butce - gunDersleri[0].dakika;
+    ekle(ana, hafif ? konuAl(ana, Math.round(butce * 0.5), true, 1) : zincir ? konuAl(ana, Math.round(butce * 1.25), true, 3) : konuAl(ana, butce));
+    // Hafif gün tek ders.
+    let kalan = hafif ? 0 : butce - gunDersleri[0].dakika;
     // Günün işi küçük kaldıysa ikinci ders: ilk konusu kalan yere bütün
     // sığan, sırası en önde olan ders. Yarım konu ikinci derse bölünmez.
     if (kalan >= 20) {

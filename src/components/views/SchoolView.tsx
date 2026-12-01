@@ -21,6 +21,7 @@ import { araliktakiPlan, enYakinSinav, haftaninPlani, parcaNotu, PLAN_KAYNAGI, p
 import { hedefHafta } from "@/lib/haftalik-plan";
 import { dersOzetleri, durumTablosu, planTarihleri } from "@/lib/ders-paneli";
 import { NotListesi } from "@/components/school/NotListesi";
+import { BeyinSohbeti } from "@/components/school/BeyinSohbeti";
 import { DurumGrafigi } from "@/components/school/DurumGrafigi";
 import { ADIMLAR, ilerlemeKatsayisi, mevcutAdimHaritasi } from "@/lib/ilerleme";
 import { degerlendir, yeniKart, zamaniGelenler, type Deger, type KartDurumu } from "@/lib/spaced-repetition";
@@ -418,6 +419,10 @@ export function SchoolView() {
 
       <div className="grid lg:grid-cols-[minmax(0,1.45fr)_minmax(280px,.75fr)] gap-4 sm:gap-5 items-start">
         <div className="space-y-4 sm:space-y-5 min-w-0">
+          {/* v5: beyinle sohbet — her gün açık, pazar öne çıkar. Beyin bir şey değiştirince plan yeniden kurulur. */}
+          {!isDemoMode && user?.id && (
+            <BeyinSohbeti userId={user.id} onPlanDegisti={async () => { await yenidenPlanla(); await load(); }} />
+          )}
           <section className="cp-card p-4 sm:p-5">
             <SectionTitle icon={CalendarClock} title="Sıradaki kritik tarih" detail={`${schoolEvents.length} yaklaşan`} />
             {nextEvent ? (

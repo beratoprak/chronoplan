@@ -151,7 +151,17 @@ export interface SchoolData {
   aciklamalar?: HaftalikAciklama[];
   /** Faz H; sınav giriş belgesi girilince dolar. */
   oturumlar?: SinavOturumu[];
+  /** v5 beyin sohbeti (migration v18): "şu gün çalışamam" → gün kısıtı. Tablo yoksa boş. */
+  kisitlar?: PlanKisiti[];
   warnings: string[];
+}
+
+/** Bir günün kısıtı: "bos" çalışma yok, "hafif" tek ders yarım iş. */
+export interface PlanKisiti {
+  id: string;
+  tarih: string;
+  tur: "bos" | "hafif";
+  neden?: string | null;
 }
 
 /**
@@ -333,10 +343,11 @@ export async function fetchSchoolData(userId?: string | null): Promise<SchoolDat
     readTable<{ completed_at: string; duration_minutes: number; phase: string }>("work_sessions", userId),
   ]);
   // Faz G tabloları isteğe bağlı: migration v13 çalışmadıysa uyarı vermeden boş geçer.
-  const [tahminler, aciklamalar, oturumlar] = await Promise.all([
+  const [tahminler, aciklamalar, oturumlar, kisitlar] = await Promise.all([
     readTable<UnitTahmin>("ybs_unit_tahmin", userId),
     readTable<HaftalikAciklama>("ybs_haftalik_aciklama", userId),
     readTable<SinavOturumu>("ybs_sinav_oturum", userId),
+    readTable<PlanKisiti>("ybs_plan_kisit", userId),
   ]);
   const sonuc: SchoolData = {
     sources: sources.rows,
@@ -358,6 +369,7 @@ export async function fetchSchoolData(userId?: string | null): Promise<SchoolDat
       .map((row) => ({ tarih: row.completed_at, dakika: row.duration_minutes })),
     aciklamalar: aciklamalar.rows,
     oturumlar: oturumlar.rows.map((o) => ({ ...o, tarih: String(o.tarih).slice(0, 10) })),
+    kisitlar: kisitlar.rows.map((k) => ({ ...k, tarih: String(k.tarih).slice(0, 10) })),
     warnings: [sources.warning, courses.warning, grades.warning, announcements.warning, profileRows.warning,
                units.warning, progress.warning, outcomes.warning, modules.warning, questions.warning, attempts.warning, flashcards.warning].filter(Boolean) as string[],
   };

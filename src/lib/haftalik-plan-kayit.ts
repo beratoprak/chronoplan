@@ -180,6 +180,8 @@ export function planiHesapla(data: SchoolData, events: CalendarEvent[], simdi: D
     baslangic: hedef.baslangic, bitis: hedef.bitis,
     // v5: derslerin sırası nottan (vizesi düşük ders önce).
     hedefler: hedefHaritasi((data.grades ?? []).map((n) => ({ ders_kodu: n.ders_kodu, vize: n.vize }))),
+    // Beyin sohbetinde "şu gün çalışamam" denen günler (v5).
+    kisitlar: new Map((data.kisitlar ?? []).map((k) => [k.tarih, k.tur])),
   });
   return { hafta: hedef.hafta, baslangic: hedef.baslangic, bitis: hedef.bitis, plan };
 }

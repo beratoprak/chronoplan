@@ -214,6 +214,35 @@ describe("v5: yabancı dil ve kısa dersler de plana girer; oturumlar", () => {
   });
 });
 
+describe("v5: beyin sohbetinden gün kısıtları", () => {
+  const dort = ["A", "B", "C", "D"].flatMap((d) => [u(`${d}1`, d, 1, 60), u(`${d}2`, d, 2, 60), u(`${d}3`, d, 3, 60)]);
+  const kur = (kisitlar: Map<string, "bos" | "hafif">) => haftalikPlanKur(temel(dort, { kisitlar, bosGun: "yok", gunlukDakika: 120 }));
+  const pl = (p: ReturnType<typeof haftalikPlanKur>) => p.gunler.flatMap((g) => g.dersler.flatMap((d) => d.parcalar.map((x) => x.unit_id)));
+
+  it("çalışamam denen gün boş; konu atılmaz, başka güne kayar", () => {
+    const p = kur(new Map([["2026-10-07", "bos"]]));
+    const gun = p.gunler.find((g) => g.tarih === "2026-10-07")!;
+    expect(gun.tur).toBe("bos");
+    expect(gun.dersler).toHaveLength(0);
+    const kisitsiz = kur(new Map());
+    expect(pl(p).length).toBeGreaterThan(0);
+    expect(new Set(pl(p)).size).toBeLessThanOrEqual(new Set(pl(kisitsiz)).size);
+  });
+
+  it("hafif gün tek ders, tek konu", () => {
+    const p = kur(new Map([["2026-10-06", "hafif"]]));
+    const gun = p.gunler.find((g) => g.tarih === "2026-10-06")!;
+    expect(gun.tur).toBe("calisma");
+    expect(gun.dersler).toHaveLength(1);
+    expect(gun.dersler[0].parcalar).toHaveLength(1);
+  });
+
+  it("tekrar günlerine kısıt uygulanmaz", () => {
+    const p = haftalikPlanKur(temel(dort, { baslangic: "2026-11-09", bitis: "2026-11-15", tekrarGunu: 4, kisitlar: new Map([["2026-11-11", "bos"]]) }));
+    expect(p.gunler.find((g) => g.tarih === "2026-11-11")!.tur).toBe("tekrar");
+  });
+});
+
 describe("v5: ön tekrar (finalde)", () => {
   const f = (id: string, ders: string, no: number, dilim: "vize" | "final"): StudyUnit => ({ ...u(id, ders, no, 60), dilim });
   const units = [
