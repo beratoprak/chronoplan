@@ -19,7 +19,8 @@ import { ezberKartlari, isaretliKazanimlar } from "@/lib/note-blocks";
 import { useNotBloklari } from "@/lib/useNotBloklari";
 import { araliktakiPlan, enYakinSinav, haftaninPlani, parcaNotu, PLAN_KAYNAGI, planAraligi, planiHesapla, planiKurVeYaz, type PlanSatiri } from "@/lib/haftalik-plan-kayit";
 import { hedefHafta } from "@/lib/haftalik-plan";
-import { dersOzetleri, durumTablosu, planTarihleri, soruSayisi } from "@/lib/ders-paneli";
+import { dersOzetleri, durumTablosu, planTarihleri } from "@/lib/ders-paneli";
+import { NotListesi } from "@/components/school/NotListesi";
 import { DurumGrafigi } from "@/components/school/DurumGrafigi";
 import { ADIMLAR, ilerlemeKatsayisi, mevcutAdimHaritasi } from "@/lib/ilerleme";
 import { degerlendir, yeniKart, zamaniGelenler, type Deger, type KartDurumu } from "@/lib/spaced-repetition";
@@ -288,17 +289,20 @@ export function SchoolView() {
     && ilerlemeKatsayisi(progressMap.get(u.id), adimHaritasi.get(u.id) ?? ADIMLAR) < 1).length,
   [data.units, progressMap, adimHaritasi, aktifSinav?.dilim]);
 
-  /** Dersler bölümü: her ders bir satır, eşiğe en uzak olan üstte (Faz D). */
+  /** Ders → vize notu (v5: hedef ve sıra nottan). */
+  const vizeNotlari = useMemo(() => new Map(data.grades.map((g) => [g.ders_kodu, g.vize])), [data.grades]);
+
+  /** Dersler bölümü: her ders bir satır, en az bitmiş ders üstte (Faz D; v5). */
   const dersOzet = useMemo(() => dersOzetleri({
     kodlar: activeCourses.map((c) => c.kod).filter((kod) => data.units.some((u) => u.ders_kodu === kod && u.tip === "konu")),
-    units: data.units, ilerleme: progressMap, adimHaritasi, haftaSatirlari, dilim: aktifSinav?.dilim ?? "vize",
-  }), [activeCourses, data.units, progressMap, adimHaritasi, haftaSatirlari, aktifSinav?.dilim]);
+    units: data.units, ilerleme: progressMap, adimHaritasi, haftaSatirlari, dilim: aktifSinav?.dilim ?? "vize", vizeNotlari,
+  }), [activeCourses, data.units, progressMap, adimHaritasi, haftaSatirlari, aktifSinav?.dilim, vizeNotlari]);
 
   /** Sınav dilimindeki bütün konuların durumu: grafik için (11 Kasım). */
   const durumlar = useMemo(() => durumTablosu({
     kodlar: dersOzet.map((d) => d.kod), units: data.units, ilerleme: progressMap, adimHaritasi,
-    planTarihleri: planTarihleri(haftaSatirlari, format(new Date(), "yyyy-MM-dd")), dilim: aktifSinav?.dilim ?? "vize",
-  }), [dersOzet, data.units, progressMap, adimHaritasi, haftaSatirlari, aktifSinav?.dilim]);
+    planTarihleri: planTarihleri(haftaSatirlari, format(new Date(), "yyyy-MM-dd")), dilim: aktifSinav?.dilim ?? "vize", vizeNotlari,
+  }), [dersOzet, data.units, progressMap, adimHaritasi, haftaSatirlari, aktifSinav?.dilim, vizeNotlari]);
 
   // Kartın metni notta, zamanlaması tabloda. Sıra ikisinin birleşiminden çıkıyor;
   // zamanlama kaydı olmayan kart yeni sayılıp hemen sıraya giriyor.
@@ -459,7 +463,7 @@ export function SchoolView() {
             </div>
             <p className="text-[11px] -mt-1 mb-3" style={{ color: "var(--text-tertiary)" }}>
               {aralik.sonDuzluk
-                ? "Sınava iki haftadan az kaldı: her dersi geçme çizgisine taşıyacak konular seçildi. Plan her gün ilerlemene göre kendini düzeltir."
+                ? "Sınava iki haftadan az kaldı: bütün konular planda, notu düşük dersler önde. Plan her gün ilerlemene göre kendini düzeltir."
                 : "Bazı günler tek ders, bazı günler iki ders; konular bütün olarak gelir. Plan her pazar 21:00'den sonra yeniden kurulur, uzun ara verirsen kalan günlere yeniden dağılır."}
             </p>
             {planHatasi && <p className="text-[11px] mb-2" role="alert" style={{ color: "var(--priority-high-text)" }}>{planHatasi}</p>}
@@ -526,13 +530,21 @@ export function SchoolView() {
             />
           )}
 
+          <NotListesi
+            dersler={activeCourses}
+            notlar={data.grades}
+            userId={isDemoMode ? null : user?.id ?? null}
+            // Notlar planın sırasını değiştirir: kaydedince plan hemen yeniden kurulur.
+            onKaydedildi={() => { void load(); void yenidenPlanla(); }}
+          />
+
           <DurumGrafigi durumlar={durumlar} dersAdi={(kod) => dersAdi(kod)} dilimAdi={dilimAdi} onDers={openDersSayfasi} />
 
           <section className="cp-card p-4 sm:p-5">
             <SectionTitle
               icon={Layers}
               title="Dersler"
-              detail={plan ? `${dilimAdi} · ${format(parseISO(plan.sinav_tarihi), "d MMMM", { locale: tr })} · ${plan.esikteki_ders}/${plan.toplam_ders} ders eşikte` : undefined}
+              detail={plan ? `${dilimAdi} · ${format(parseISO(plan.sinav_tarihi), "d MMMM", { locale: tr })} · ${dersOzet.reduce((n, d) => n + d.biten_konu, 0)}/${dersOzet.reduce((n, d) => n + d.toplam_konu, 0)} konu bitti` : undefined}
             />
             {plan && (
               <p className="text-[11px] -mt-1 mb-3 flex items-center gap-2 flex-wrap" style={{ color: "var(--text-tertiary)" }}>
@@ -549,13 +561,8 @@ export function SchoolView() {
               </p>
             )}
             <p className="text-[11px] mb-2" style={{ color: "var(--text-tertiary)" }}>
-              Çubuk: vize kapsamındaki ~20 sorudan kaçını karşılıyorsun. Çizgi geçme eşiği (12). Derse basınca konuları açılır.
+              Çubuk: {dilimAdi.toLocaleLowerCase("tr-TR")} konularının ne kadarı bitti. Altında finalde geçmek için gereken doğru. Derse basınca konuları açılır.
             </p>
-            {plan && plan.risk.length > 0 && (
-              <p className="text-[11px] mb-2 rounded-xl px-3 py-2" style={{ background: "var(--priority-high-bg)", color: "var(--priority-high-text)" }}>
-                Şu gidişle eşiğe yetişmeyebilecek dersler: {plan.risk.map((r) => dersAdi(r.ders_kodu)).join(" · ")}. Plan bunlara öncelik veriyor.
-              </p>
-            )}
             {!dersOzet.length && (
               <EmptyState>Ders konuları henüz yüklenmedi. Motor OYS kazısını yayınlayınca burada görünecek.</EmptyState>
             )}
@@ -569,7 +576,7 @@ export function SchoolView() {
                         <span className="sm:flex-1 min-w-0">
                           <span className="block text-[13px] font-medium truncate">{course?.ad ?? d.kod}</span>
                           <span className="block text-[10px] mt-0.5" style={{ color: "var(--text-tertiary)" }}>
-                            {d.kod}{course ? ` · ${course.akts} AKTS` : ""} · vize {d.konular.vize.length} konu
+                            {d.kod}{course ? ` · ${course.akts} AKTS` : ""} · {dilimAdi.toLocaleLowerCase("tr-TR")} {d.toplam_konu} konu
                             {d.buHafta.length > 0 && <span style={{ color: "var(--tag-school-text)" }}> · bu hafta {d.buHafta.length} konu</span>}
                           </span>
                         </span>
@@ -577,12 +584,11 @@ export function SchoolView() {
                           <span className="relative block h-2 rounded-full" style={{ background: "var(--surface-sunken)" }}>
                             <span
                               className="absolute inset-y-0 left-0 rounded-full"
-                              style={{ width: `${Math.min(100, d.yuzde)}%`, background: d.esikte ? "var(--priority-low-text)" : "var(--tag-school)" }}
+                              style={{ width: `${Math.min(100, d.yuzde)}%`, background: d.yuzde >= 100 ? "var(--priority-low-text)" : "var(--tag-school)" }}
                             />
-                            <span className="absolute -inset-y-1 w-0.5 rounded" style={{ left: `${d.esikYeri}%`, background: "var(--text-secondary)" }} aria-hidden />
                           </span>
-                          <span className="block text-[10px] mt-1" style={{ color: d.esikte ? "var(--priority-low-text)" : "var(--text-tertiary)" }}>
-                            %{d.yuzde} · {d.esikte ? "eşikte ✓" : `eşiğe ${soruSayisi(d.esige_kalan)}`}
+                          <span className="block text-[10px] mt-1" style={{ color: "var(--text-tertiary)" }}>
+                            {d.biten_konu}/{d.toplam_konu} konu bitti{d.gereken != null ? ` · finalde en az ${d.gereken} doğru` : ""}
                           </span>
                         </span>
                       </span>

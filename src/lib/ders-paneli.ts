@@ -1,29 +1,28 @@
-// Ders paneli (Plan v3, Faz D) — saf hesaplar.
+// Ders paneli (Plan v3, Faz D; v5 2 Aralık) — saf hesaplar.
 //
-// Okul sekmesinde aynı bilgi üç yerde duruyordu (günün önerileri, ders durumu
-// çubukları, bütün konular). Şimdi tek "Dersler" bölümü: her ders bir satır,
-// basınca ders sayfası. Eşik hesabı study-plan.ts'teki `dersDurumlari`'nın
-// aynısı — panel ile `npm run plan` farklı rakam söylemesin diye yeniden
-// yazılmadı, yalnız sunuma uygun hâle getiriliyor.
+// v5 KURALI (Bera, 2 Aralık): "her konudan belli sayıda soru" varsayımı yok.
+// Panel soru/eşik çizgisi göstermez; ilerleme konu sayısıyla, hedef dersin
+// notundan (finalde gereken doğru + 1, `final-hedef.ts`) gösterilir.
 
 import type { PlanSatiri } from "./haftalik-plan-kayit";
 import { ADIMLAR, ilerlemeKatsayisi, isaretliAdimlar, type Adim } from "./ilerleme";
-import { dersDurumlari, ESIK_SORU, type StudyUnit, type UnitProgress } from "./study-plan";
+import { type StudyUnit, type UnitProgress } from "./study-plan";
+import { gerekenDogru, hedefDogru } from "./final-hedef";
 
 export interface DersOzeti {
   kod: string;
-  /** Sınav dilimindeki (vize/final) kapsama, soru cinsinden. */
-  kapsanan: number;
-  toplam: number;
-  esikte: boolean;
-  esige_kalan: number;
-  kalan_dakika: number;
-  /** Sınav diliminde henüz bitmemiş konu sayısı (öğrenciye süre yerine bu gösterilir). */
+  /** Sınav dilimindeki (vize/final) konu sayısı ve biteni. */
+  toplam_konu: number;
+  biten_konu: number;
+  /** Sınav diliminde henüz bitmemiş konu sayısı. */
   kalan_konu: number;
-  /** Dilimin kaçta kaçı karşılanıyor (0-100). */
+  kalan_dakika: number;
+  /** Dilimin konularının kaçta kaçı bitti (0-100; yarım konular oranıyla). */
   yuzde: number;
-  /** Eşiğin çubuktaki yeri (0-100): toplam 20 soruysa 60. */
-  esikYeri: number;
+  /** Finalde geçmek için gereken doğru (vize notu yoksa null). */
+  gereken: number | null;
+  /** Planın hedefi: gereken + 1 (not yoksa varsayılan). */
+  hedef: number;
   konular: { vize: StudyUnit[]; final: StudyUnit[] };
   /** Bu haftanın planında bu dersten geçen konular. */
   buHafta: string[];
@@ -48,8 +47,8 @@ export function konuSirasi(a: StudyUnit, b: StudyUnit): number {
 }
 
 /**
- * Derslerin özeti, en çok eksiği olan üstte (eşiğe en uzak ders önce, aynı
- * uzaklıkta kalan işi çok olan). `ilerleme` kayıtlarına konunun var olan
+ * Derslerin özeti. Sıra: konularının en azını bitirmiş ders üstte; eşitse
+ * hedefi yüksek (vizesi düşük) ders. `ilerleme` kayıtlarına konunun var olan
  * adımları burada eklenir; kayıtta yoksa dört adım varsayılırdı.
  */
 export function dersOzetleri(args: {
@@ -59,32 +58,33 @@ export function dersOzetleri(args: {
   adimHaritasi: Map<string, Adim[]>;
   haftaSatirlari: PlanSatiri[];
   dilim?: "vize" | "final";
+  /** Ders → vize notu. */
+  vizeNotlari?: Map<string, number | null | undefined>;
 }): DersOzeti[] {
   const { kodlar, units, adimHaritasi, haftaSatirlari } = args;
   const dilim = args.dilim ?? "vize";
   const ilerleme = new Map<string, UnitProgress>();
   for (const [id, k] of Array.from(args.ilerleme.entries())) ilerleme.set(id, { ...k, mevcut: adimHaritasi.get(id) ?? ADIMLAR });
+  const katsayi = (u: StudyUnit) => ilerlemeKatsayisi(ilerleme.get(u.id), adimHaritasi.get(u.id) ?? ADIMLAR);
 
   const konular = units.filter((u) => u.tip === "konu");
-  const durum = new Map(dersDurumlari(konular.filter((u) => u.dilim === dilim), ilerleme).map((d) => [d.ders_kodu, d]));
-
   const ozetler = kodlar.map((kod): DersOzeti => {
-    const d = durum.get(kod);
     const dersinKonulari = konular.filter((u) => u.ders_kodu === kod).sort(konuSirasi);
+    const kapsam = dersinKonulari.filter((u) => u.dilim === dilim);
     const buHafta = Array.from(new Set(haftaSatirlari
       .filter((s) => s.ders_kodu === kod && s.tur === "konu")
-      .flatMap((s) => s.parcalar.map((p) => p.unit_id))));
-    const toplam = d?.toplam ?? 0;
+      .flatMap((s) => s.parcalar.filter((p) => !p.on_tekrar).map((p) => p.unit_id))));
+    const toplamKatsayi = kapsam.reduce((n, u) => n + katsayi(u), 0);
+    const vize = args.vizeNotlari?.get(kod);
     return {
       kod,
-      kapsanan: d?.kapsanan ?? 0,
-      toplam,
-      esikte: d?.esikte ?? false,
-      esige_kalan: d?.esige_kalan ?? ESIK_SORU,
-      kalan_dakika: d?.kalan_dakika ?? 0,
-      kalan_konu: dersinKonulari.filter((u) => u.dilim === dilim && ilerlemeKatsayisi(ilerleme.get(u.id), adimHaritasi.get(u.id) ?? ADIMLAR) < 1).length,
-      yuzde: toplam > 0 ? Math.round(((d?.kapsanan ?? 0) / toplam) * 100) : 0,
-      esikYeri: toplam > 0 ? Math.min(100, Math.round((ESIK_SORU / toplam) * 100)) : 60,
+      toplam_konu: kapsam.length,
+      biten_konu: kapsam.filter((u) => katsayi(u) >= 1).length,
+      kalan_konu: kapsam.filter((u) => katsayi(u) < 1).length,
+      kalan_dakika: kapsam.reduce((n, u) => n + Math.round(u.tahmini_dakika * (1 - katsayi(u))), 0),
+      yuzde: kapsam.length ? Math.round((toplamKatsayi / kapsam.length) * 100) : 0,
+      gereken: gerekenDogru(vize),
+      hedef: hedefDogru(vize),
       konular: {
         vize: dersinKonulari.filter((u) => u.dilim === "vize"),
         final: dersinKonulari.filter((u) => u.dilim !== "vize"),
@@ -93,10 +93,10 @@ export function dersOzetleri(args: {
       buHaftaBiten: buHafta.filter((id) => konuBitti(ilerleme.get(id), adimHaritasi.get(id) ?? ADIMLAR)).length,
     };
   });
-  return ozetler.sort((a, b) => b.esige_kalan - a.esige_kalan || b.kalan_dakika - a.kalan_dakika);
+  return ozetler.sort((a, b) => a.yuzde - b.yuzde || b.hedef - a.hedef || b.kalan_konu - a.kalan_konu);
 }
 
-/** "3,3 soru", "4 soru": konu değerleri kesirli (40 soruyu konu sayısına bölünce). */
+/** "3,3 soru", "4 soru". */
 export function soruSayisi(n: number): string {
   return `${n.toLocaleString("tr-TR", { maximumFractionDigits: 1 })} soru`;
 }
@@ -106,12 +106,11 @@ export function sureYazi(dakika: number): string {
   return dakika < 60 ? `${Math.round(dakika)} dk` : `${(dakika / 60).toLocaleString("tr-TR", { maximumFractionDigits: 1 })} sa`;
 }
 
-// ── Durum tablosu (11 Kasım) ─────────────────────────────────────
+// ── Durum tablosu (11 Kasım; v5 2 Aralık) ───────────────────────
 //
-// Berat: "hangi konulara çalışmadığımı bilmek benim hakkım". Plan kurtarmada
-// yalnız 12 doğruya yetecek konuları alıyor; bu tablo sınav dilimindeki her
-// konuyu gösterir: bitti, plana alındı, başladın ama planda yok, hiç
-// dokunulmadı. Vize ya da final, hangisi sıradaysa.
+// Bera: "hangi konulara çalışmadığımı bilmek benim hakkım". Sınav dilimindeki
+// her konu: bitti, plana alındı, başladın ama planda yok, hiç dokunulmadı.
+// v5: konulara soru değeri biçilmez; her konu eşit genişlikte gösterilir.
 
 export type KonuHali = "bitti" | "planda" | "basladin" | "dokunulmadi";
 export const KONU_HALI_SIRASI: KonuHali[] = ["bitti", "planda", "basladin", "dokunulmadi"];
@@ -120,8 +119,6 @@ export interface DurumKonusu {
   id: string;
   baslik: string;
   konu_no: number | null;
-  /** Konunun sınavda getirdiği tahmini soru. */
-  soru: number;
   hal: KonuHali;
   /** Plana alındıysa ilk geldiği gün. */
   planTarihi?: string;
@@ -129,14 +126,10 @@ export interface DurumKonusu {
 
 export interface DersDurumu {
   kod: string;
-  toplam: number;
-  kapsanan: number;
-  esikte: boolean;
-  esige_kalan: number;
-  /** Eşiğin çubuktaki yeri (0-100). */
-  esikYeri: number;
-  /** Bitti + planda konular eşiği karşılıyor mu (plan bitince eşikte olur musun). */
-  planlaEsikte: boolean;
+  toplam_konu: number;
+  /** Finalde geçmek için gereken doğru (vize notu yoksa null) ve planın hedefi. */
+  gereken: number | null;
+  hedef: number;
   konular: DurumKonusu[];
   sayac: Record<KonuHali, number>;
 }
@@ -153,12 +146,12 @@ export function durumTablosu(args: {
   adimHaritasi: Map<string, Adim[]>;
   planTarihleri: Map<string, string>;
   dilim: "vize" | "final";
+  vizeNotlari?: Map<string, number | null | undefined>;
 }): DersDurumu[] {
   const { kodlar, units, adimHaritasi, planTarihleri, dilim } = args;
   const ilerleme = new Map<string, UnitProgress>();
   for (const [id, k] of Array.from(args.ilerleme.entries())) ilerleme.set(id, { ...k, mevcut: adimHaritasi.get(id) ?? ADIMLAR });
   const kapsam = units.filter((u) => u.tip === "konu" && u.dilim === dilim);
-  const durum = new Map(dersDurumlari(kapsam, ilerleme).map((d) => [d.ders_kodu, d]));
 
   return kodlar.filter((kod) => kapsam.some((u) => u.ders_kodu === kod)).map((kod) => {
     const konular = kapsam.filter((u) => u.ders_kodu === kod).map((u): DurumKonusu => {
@@ -168,22 +161,12 @@ export function durumTablosu(args: {
         : planTarihleri.has(u.id) ? "planda"
         : ilerlemeKatsayisi(kayit, mevcut) > 0 ? "basladin"
         : "dokunulmadi";
-      return { id: u.id, baslik: u.baslik, konu_no: u.konu_no, soru: u.soru_degeri, hal, planTarihi: planTarihleri.get(u.id) };
+      return { id: u.id, baslik: u.baslik, konu_no: u.konu_no, hal, planTarihi: planTarihleri.get(u.id) };
     }).sort((a, b) => KONU_HALI_SIRASI.indexOf(a.hal) - KONU_HALI_SIRASI.indexOf(b.hal) || (a.konu_no ?? 999) - (b.konu_no ?? 999));
-    const d = durum.get(kod);
-    const toplam = d?.toplam ?? 0;
     const sayac = { bitti: 0, planda: 0, basladin: 0, dokunulmadi: 0 } as Record<KonuHali, number>;
     for (const k of konular) sayac[k.hal]++;
-    const planla = konular.filter((k) => k.hal === "bitti" || k.hal === "planda").reduce((n, k) => n + k.soru, 0);
-    return {
-      kod, toplam,
-      kapsanan: d?.kapsanan ?? 0,
-      esikte: d?.esikte ?? false,
-      esige_kalan: d?.esige_kalan ?? ESIK_SORU,
-      esikYeri: toplam > 0 ? Math.min(100, Math.round((ESIK_SORU / toplam) * 100)) : 60,
-      planlaEsikte: planla >= ESIK_SORU - 0.01,
-      konular, sayac,
-    };
+    const vize = args.vizeNotlari?.get(kod);
+    return { kod, toplam_konu: konular.length, gereken: gerekenDogru(vize), hedef: hedefDogru(vize), konular, sayac };
   });
 }
 

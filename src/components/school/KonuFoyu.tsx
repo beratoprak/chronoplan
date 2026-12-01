@@ -144,6 +144,7 @@ export function useKonuCalisma(kapat: () => void) {
     setMesgul(unitId);
     setHata(null);
     try {
+      // `adim` ön tekrar işareti de olabilir ("ontekrar", v5): setUnitStep anahtarı olduğu gibi yazar.
       await setUnitStep(user.id, unitId, adim, deger);
       // Konu bitti: köşedeki figürler sevinsin.
       if (adim === "hakim" && deger) window.dispatchEvent(new Event(KUTLAMA));

@@ -7,8 +7,13 @@
 // korunuyor; birini değiştiren diğerini de değiştirmeli.
 //
 // TEMEL MODEL: Dersler bağımsız geçilir. Hedef toplam puanı büyütmek değil,
-// 60'ın altında kalan ders sayısını sıfırlamak. Bu yüzden her ders 12/20
-// eşiğine taşınmaya çalışılır; eşiği geçen derste marjinal değer kırpılır.
+// 60'ın altında kalan ders sayısını sıfırlamak.
+//
+// v5 (2 Aralık, Bera'nın KURALI): "her konudan belli sayıda soru" varsayımı
+// yok. Buradaki soru/eşik hesabı (`dersDurumlari`, `esige_kalan`) artık konu
+// SEÇMEK ya da öğrenciye GÖSTERMEK için kullanılmaz; yalnız iç tempo/projeksiyon
+// için duruyor. Plan bütün konuları alır (`haftalik-plan.ts`), panel konu
+// sayısı ve nottan hedef gösterir (`ders-paneli.ts`, `final-hedef.ts`).
 
 import { ADIMLAR, DURUM_KATSAYISI, ilerlemeKatsayisi, type Adim, type Adimlar } from "./ilerleme";
 

@@ -1,53 +1,44 @@
-// Haftalık planlayıcı — saf hesap (Plan v3 Faz B; v4 26 Ekim).
+// Haftalık planlayıcı — saf hesap (Plan v3 Faz B; v4 26 Ekim; v5 2 Aralık).
 //
 // Ağ yok, saat okuma yok: "bugün" ve bütün veri parametreyle gelir. Bu
 // sayede her kural teste bağlanabiliyor. Kaydetme ve takvime yazma ayrı
 // dosyada (`haftalik-plan-kayit.ts`).
 //
-// KURALLAR (PLAN-SISTEM.md, bölüm 9 — v4)
-// 1. Önce eşik: 20 soruda 12'nin altındaki dersler öne alınır.
-// 2. Günde 1 ya da 2 ders. Günün ana dersinden konular BÜTÜN alınır; günün
+// KURALLAR (PLAN-SISTEM.md, bölüm 9 — v4 ve bölüm 10 — v5)
+// 1. v5 KURALI (Bera, 2 Aralık): "her konudan belli sayıda soru gelir, 12
+//    doğruya yetecek konuyu çalış" anlayışı YOK. Sınavın bütün konuları plana
+//    girer; hiçbir konu "eşik yetti" diye bırakılmaz. Vize kitapçıkları
+//    konulardan eşit soru çıkmadığını gösterdi.
+// 2. Sırayı not belirler: her dersin hedefi = finalde gereken doğru + 1
+//    (`final-hedef.ts`). Hedefi yüksek ders (vizesi düşük) önce ve daha sık gelir.
+// 3. Günde 1 ya da 2 ders. Günün ana dersinden konular BÜTÜN alınır; günün
 //    işi küçük kalırsa ikinci ders eklenir. Günlük yükü bütçeden çok aşan konu
 //    bölünür ("devam"). Süre öğrenciye gösterilmez, yalnız dengelemek için.
-// 3. Aynı ders üst üste iki gün gelmez — başka ders kalmamışsa gelir.
-// 4. Günlük bütçe sabit değil: kalan iş / kalan çalışma günü (taban–tavan).
-// 5. Boş gün: yük rahatsa her pazar boş, gerideyse boş gün yok.
-// 6. Son düzlük (sınava ≤ 14 gün): her dersi geçme çizgisine (sığarsa
-//    güvenlik payıyla) taşıyacak konular seçilir, en verimliler önce; sığmayan
-//    konular bilerek bırakılır ve söylenir.
+// 4. Aynı ders üst üste iki gün gelmez — başka ders kalmamışsa gelir.
+// 5. Günlük bütçe sabit değil: kalan iş / kalan çalışma günü (taban–tavan).
+// 6. Boş gün: yük rahatsa her pazar boş, gerideyse boş gün yok.
 // 7. Sınavdan önceki son `tekrarGunu` gün yeni konu yok, yalnız tekrar.
-// 8. Kurtarma (6 Kasım): son düzlükte 12 doğruya yetecek konular bile
-//    günlere sığmıyorsa tekrar yalnız sınavdan önceki gün, en az işi kalan
-//    ders önce bitirilir ve her konuya çıkmış sorulardan başlanır.
-// 9. Kurtarmada ana dersler önce (9 Kasım): günün ana dersi çekirdek bir ders;
-//    kısa dersler (Türk Dili, Atatürk, BİT) ikinci sırada, günde en fazla bir
-//    konu. Yabancı dil kurtarmada plana hiç girmez (Berat, 9 Kasım: "İngilizcem
-//    iyi"; zaten sistemde çıkmış sorusu yok).
+// 8. Sıkışma (eski adıyla kurtarma): son düzlükte bütün konular günlere
+//    sığmıyorsa konu atılmaz. Tekrar yalnız sınavdan önceki güne iner, her
+//    konuya çıkmış sorulardan başlanır ve sığmayan konular dersin sınavından
+//    önceki son çalışma günlerine eklenir (hedefi yüksek ders önce).
+// 9. Ön tekrar (v5): finalde, vizede eksik kalan temel kısımlar (Matematik:
+//    trigonometri/logaritma/üstel; İktisat: arz-talep, esneklik) dersin ilk
+//    konusundan önce gelir.
 //    Oturumlar biliniyorsa sınavdan önceki gün o günün bütün dersleri tekrar
 //    edilir, ilk sınav gününün öğleden sonrası ertesi günün dersleri.
-// 10. Son düzlükte İnkılap ve Türk Dili'ne konu günü yok (10 Kasım, Berat:
-//    "genel kültür altyapım var, ana derslerime önem ver"): yalnız sınavdan
-//    önceki günün tekrarında, çıkmış soruları ve testleriyle gelirler.
-// 11. Kurtarmada eşik için seçilip günlere sığmayan ana ders konuları
-//    bırakılmaz (11 Kasım, Berat: "ana derslerim eşiğe yaklaşsın"): dersin
-//    sınavından önceki son çalışma gününe eklenir; sınavı ikinci sınav
-//    günündeyse ilk sınav gününün öğleden sonrasına. Bir güne en fazla
-//    `EK_TAVAN_DK` kadar ek; eşiğe en yakın ders önce.
 //
-// Konular normalde dersin kendi sırasıyla gelir (konu_no). Son düzlükte
-// sıralı olmayan derslerde kısa (soru başına ucuz) konular öne alınır;
-// Matematik gibi birbirine dayanan derslerde sıra hiç bozulmaz.
+// Konular dersin kendi sırasıyla gelir (konu_no); başlanmış konu önce.
 
 import { addDays, differenceInCalendarDays, format, parseISO } from "date-fns";
-import { dersDurumlari, ESIK_SORU, type StudyUnit, type UnitProgress } from "./study-plan";
+import { type StudyUnit, type UnitProgress } from "./study-plan";
 import { ADIMLAR, ilerlemeKatsayisi } from "./ilerleme";
+import { ON_TEKRARLAR, onTekrarBitti, VARSAYILAN_HEDEF } from "./final-hedef";
 
 /** Sınava bu kadar gün kala son düzlük planı kurulur. */
 export const SON_DUZLUK_GUNU = 14;
 
-/** Konuları birbirine dayanan dersler: son düzlükte bile sırası bozulmaz. */
-const SIRALI_DERSLER = new Set(["AAUF1105", "AYBS1201", "AAUF1201", "AAUF1101"]);
-/** Kurtarmada zinciri kopmasın diye bir günde üç konuya kadar ilerleyen dersler (Matematik). */
+/** Sıkışmada zinciri kopmasın diye bir günde üç konuya kadar ilerleyen dersler (Matematik). */
 const ZINCIRLI_DERSLER = new Set(["AAUF1105", "AYBS1201"]);
 
 /** Günlük iç bütçe sınırları (dakika). Öğrenciye gösterilmez. */
@@ -55,20 +46,10 @@ const TABAN_DK = 45;
 const TAVAN_DK = 150;
 /** Kalan iş günde bundan azını istiyorsa pazarlar boş bırakılır. */
 const RAHAT_DK = 90;
-/** Son düzlükte güvenlik payı adayları: 16 sorudan geriye, en az 12. */
-const HEDEF_ADAYLARI = [16, 15, 14, 13, ESIK_SORU];
-/** Kurtarma modunda yalnız sınavdan önceki gün tekrar. */
+/** Sıkışmada yalnız sınavdan önceki gün tekrar. */
 export const KURTARMA_TEKRAR_GUNU = 1;
-/** Kurtarmada plana hiç girmeyen dersler: yabancı dil. */
-export const kurtarmadaDisarida = (kod: string) => kod.startsWith("AYDİ");
-/** Kurtarmada kısa derse günde en az bu kadar yer (konu uzunsa bölünür). */
-const KISA_DERS_DK = 45;
-/** Son düzlükte konu günü almayan, yalnız sınav öncesi tekrarda gelen dersler. */
-export const sonDuzluktaHafif = (kod: string) => kod.startsWith("ATDİ") || kod.startsWith("AATA");
 /** Günün ana dersinden en fazla bu kadar konu; kalan yer ikinci derse. */
 const GUNLUK_KONU = 2;
-/** Kurtarmada sığmayan ana ders konularından bir güne eklenebilecek en fazla iş. */
-const EK_TAVAN_DK = 150;
 
 export interface PlanGirdisi {
   units: StudyUnit[];
@@ -80,6 +61,8 @@ export interface PlanGirdisi {
   baslangic: string;
   /** Planın son günü. */
   bitis: string;
+  /** Ders → hedef doğru (v5, nottan). Yoksa her ders `VARSAYILAN_HEDEF`. */
+  hedefler?: Map<string, number>;
   /** Günlük bütçeyi sabitlemek için (test). Yoksa kalan işe göre hesaplanır. */
   gunlukDakika?: number;
   /** Konu → süre çarpanı (Faz G'de Gemini tahmini). Yoksa 1. */
@@ -106,8 +89,10 @@ export interface PlanParcasi {
   devam: boolean;
   /** Bu parça konuyu bitiriyor. */
   bitiyor: boolean;
-  /** Kurtarma modu: konuya çıkmış sorulardan başlanır. */
+  /** Sıkışma: konuya çıkmış sorulardan başlanır. */
   kurtarma?: boolean;
+  /** v5 ön tekrar: vize konusunun kısa tekrarı (`unit_id` vize konusu). */
+  on_tekrar?: boolean;
 }
 
 export interface PlanDersi {
@@ -128,11 +113,11 @@ export interface PlanGunu {
 
 export interface HaftalikPlan {
   gunler: PlanGunu[];
-  /** "son-duzluk": sınava ≤ 14 gün, seçici plan. "kurtarma": seçilenler de sığmıyor. */
+  /** "son-duzluk": sınava ≤ 14 gün. "kurtarma": bütün konular günlere sığmıyor (sıkışma). */
   mod: "normal" | "son-duzluk" | "kurtarma";
-  /** Son düzlükte her dersin taşınacağı soru sayısı; normalde null (hepsi). */
-  hedef_soru: number | null;
-  /** Son düzlükte bilerek bırakılan konular. */
+  /** v5: konu seçilmez; her zaman null. Eski kayıtlarla uyum için duruyor. */
+  hedef_soru: null;
+  /** v5: konu bırakılmaz; her zaman boş. */
   birakilan: string[];
   /** Pazarlar boş bırakıldı mı. */
   bos_gun: boolean;
@@ -140,7 +125,6 @@ export interface HaftalikPlan {
   calisma_gunu: number;
   /** İç hesaplar — öğrenciye gösterilmez. */
   sinava_kadar_kapasite_dk: number;
-  esik_icin_gereken_dk: number;
   tamami_icin_gereken_dk: number;
   uyarilar: string[];
 }
@@ -149,20 +133,16 @@ interface Kuyruk {
   unit: StudyUnit;
   kalan: number;
   baslangic: number;
-  /** Bu konu bitince derse eklenecek soru. */
-  kazanc: number;
   /** Konuya başlanmış (en az bir adım işaretli). */
   basladi: boolean;
+  onTekrar?: boolean;
 }
 
 interface DersHali {
   ders_kodu: string;
   kuyruk: Kuyruk[];
-  /** Eşiğe varmak için gereken dakika (planlama ilerledikçe azalır). */
-  esikIhtiyaci: number;
   toplamKalan: number;
-  /** Planlama başındaki değerler — ilerleme oranı bunlara göre ölçülür. */
-  ilkEsik: number;
+  /** Planlama başındaki kalan iş — ilerleme oranı buna göre ölçülür. */
   ilkToplam: number;
 }
 
@@ -171,68 +151,47 @@ const tarihStr = (d: Date) => format(d, "yyyy-MM-dd");
 /** Bundan kısa konu parçası ayrı bir güne bırakılmaz. */
 const KIRINTI = 15;
 
-/** Başlanmış konu önce, sonra soru başına en ucuz konu. */
-function verimSirasi(a: Kuyruk, b: Kuyruk): number {
-  return Number(b.basladi) - Number(a.basladi)
-    || a.kalan / Math.max(0.1, a.kazanc) - b.kalan / Math.max(0.1, b.kazanc)
-    || (a.unit.konu_no ?? 0) - (b.unit.konu_no ?? 0);
-}
-
 /**
- * Bir dersin konu kuyruğu ve eşiğe kadar gereken süre.
- * `hedef` verilirse kuyruk o soru sayısına ulaşınca kesilir (son düzlük).
+ * Her dersin konu kuyruğu: başlanmış konu önce, sonra konu sırası. Finalde
+ * ön tekrarlar (bitmediyse) dersin en başına konur.
  */
 function dersHalleri(
   units: StudyUnit[], ilerleme: Map<string, UnitProgress>,
-  { zorluk, hedef, secici }: { zorluk?: Map<string, number>; hedef?: number | null; secici?: boolean } = {},
-): { dersler: DersHali[]; birakilan: string[] } {
-  const durumlar = new Map(dersDurumlari(units, ilerleme).map((d) => [d.ders_kodu, d]));
+  { zorluk, onTekrarlar = [] }: { zorluk?: Map<string, number>; onTekrarlar?: Kuyruk[] } = {},
+): DersHali[] {
   const kuyruklar = new Map<string, Kuyruk[]>();
+  for (const q of onTekrarlar) kuyruklar.set(q.unit.ders_kodu, [...(kuyruklar.get(q.unit.ders_kodu) ?? []), q]);
   const sirali = [...units]
     .filter((u) => u.tip === "konu")
     .sort((a, b) => a.ders_kodu.localeCompare(b.ders_kodu) || (a.konu_no ?? 0) - (b.konu_no ?? 0));
+  const konular = new Map<string, Kuyruk[]>();
   for (const u of sirali) {
     const kayit = ilerleme.get(u.id);
     const k = ilerlemeKatsayisi(kayit, kayit?.mevcut ?? ADIMLAR);
     if (k >= 1) continue;
     const kalan = Math.round(u.tahmini_dakika * (1 - k) * (zorluk?.get(u.id) ?? 1));
     if (kalan <= 0) continue;
-    const kuyruk = kuyruklar.get(u.ders_kodu) ?? [];
-    kuyruk.push({ unit: u, kalan, baslangic: kalan, kazanc: u.soru_degeri * (1 - k), basladi: k > 0 });
-    kuyruklar.set(u.ders_kodu, kuyruk);
+    konular.set(u.ders_kodu, [...(konular.get(u.ders_kodu) ?? []), { unit: u, kalan, baslangic: kalan, basladi: k > 0 }]);
   }
-  const dersler: DersHali[] = [];
-  const birakilan: string[] = [];
-  for (const [ders_kodu, ham] of Array.from(kuyruklar.entries())) {
-    const kuyruk = secici && !SIRALI_DERSLER.has(ders_kodu) ? [...ham].sort(verimSirasi) : ham;
-    const kapsanan = durumlar.get(ders_kodu)?.kapsanan ?? 0;
-    let esigeKalan = durumlar.get(ders_kodu)?.esige_kalan ?? ESIK_SORU;
-    let esikIhtiyaci = 0;
-    // Eşiğe varana kadar konular sırayla çalışılırsa ne kadar sürer.
-    for (const q of kuyruk) {
-      if (esigeKalan <= 0) break;
-      const oran = Math.min(1, esigeKalan / q.kazanc);
-      esikIhtiyaci += Math.round(q.kalan * oran);
-      esigeKalan -= q.kazanc;
-    }
-    // Son düzlük: hedefe ulaşınca kuyruğu kes. Konu bütün alınır.
-    let tutulan = kuyruk;
-    if (hedef != null) {
-      let birikim = kapsanan;
-      tutulan = [];
-      for (const q of kuyruk) {
-        if (birikim >= hedef - 0.01) { birakilan.push(q.unit.id); continue; }
-        tutulan.push(q);
-        birikim += q.kazanc;
-      }
-      // Seçim verimle yapıldı; çalışma sırası yine konunun kendi sırası.
-      tutulan.sort((a, b) => Number(b.basladi) - Number(a.basladi) || (a.unit.konu_no ?? 0) - (b.unit.konu_no ?? 0));
-    }
-    if (!tutulan.length) continue;
-    const toplamKalan = tutulan.reduce((n, q) => n + q.kalan, 0);
-    dersler.push({ ders_kodu, kuyruk: tutulan, esikIhtiyaci, toplamKalan, ilkEsik: esikIhtiyaci, ilkToplam: toplamKalan });
+  for (const [kod, l] of Array.from(konular.entries())) {
+    l.sort((a, b) => Number(b.basladi) - Number(a.basladi) || (a.unit.konu_no ?? 0) - (b.unit.konu_no ?? 0));
+    kuyruklar.set(kod, [...(kuyruklar.get(kod) ?? []), ...l]);
   }
-  return { dersler, birakilan };
+  return Array.from(kuyruklar.entries()).map(([ders_kodu, kuyruk]) => {
+    const toplamKalan = kuyruk.reduce((n, q) => n + q.kalan, 0);
+    return { ders_kodu, kuyruk, toplamKalan, ilkToplam: toplamKalan };
+  });
+}
+
+/** Finalde bitmemiş ön tekrarlar, kuyruk elemanı olarak. */
+function onTekrarKuyrugu(tumUnits: StudyUnit[], ilerleme: Map<string, UnitProgress>): Kuyruk[] {
+  const l: Kuyruk[] = [];
+  for (const o of ON_TEKRARLAR) {
+    const vize = tumUnits.find((u) => u.id === o.unit_id);
+    if (!vize || onTekrarBitti(ilerleme.get(o.unit_id) as { adimlar?: Record<string, string | null> | null } | undefined)) continue;
+    l.push({ unit: { ...vize, baslik: o.baslik, tahmini_dakika: o.dakika }, kalan: o.dakika, baslangic: o.dakika, basladi: false, onTekrar: true });
+  }
+  return l;
 }
 
 /**
@@ -257,78 +216,79 @@ function konuAl(ders: DersHali, butce: number, bolunebilir = true, enFazla = GUN
     } else {
       break;
     }
-    parcalar.push({
-      unit_id: q.unit.id,
-      baslik: q.unit.baslik,
-      dakika: alinan,
-      devam: q.kalan < q.baslangic,
-      bitiyor: alinan === q.kalan,
-    });
+    parcalar.push(parcaYap(q, alinan));
     q.kalan -= alinan;
     kalanButce -= alinan;
     ders.toplamKalan -= alinan;
-    ders.esikIhtiyaci = Math.max(0, ders.esikIhtiyaci - alinan);
     if (q.kalan <= 0) ders.kuyruk.shift();
     if (kalanButce < KIRINTI || parcalar.length >= enFazla) break;
   }
   return parcalar;
 }
 
+function parcaYap(q: Kuyruk, alinan: number): PlanParcasi {
+  const p: PlanParcasi = { unit_id: q.unit.id, baslik: q.unit.baslik, dakika: alinan, devam: q.kalan < q.baslangic, bitiyor: alinan === q.kalan };
+  if (q.onTekrar) p.on_tekrar = true;
+  return p;
+}
+
 /**
- * Sıradaki ders.
- *
- * Eşik altındaki dersler önce gelir. Aralarındaki sıra "kendi ihtiyacına
- * oranla en az ilerlemiş ders önce": ilk denemede "eşiğe en çok işi kalan
- * önce" kuralı Türk Dili ve Atatürk'ü iki hafta hiç getirmiyordu. Oranla
- * seçince dokuz dersin hepsi döner, büyük dersler daha sık gelir ve hepsi
- * sınava doğru birlikte ilerler. Dün çalışılan ders sona kalır.
+ * Sıradaki ders (v5): "hedefine oranla en az ilerlemiş ders önce". İlerleme
+ * dersin hedefine bölünür; hedefi yüksek ders (vizesi düşük) aynı ilerlemede
+ * daha geride sayılır, bu yüzden önce ve daha sık gelir. Dokuz dersin hepsi
+ * yine döner. Dün çalışılan ders sona kalır.
  */
-function dersSirasi(dersler: DersHali[], dun: Set<string>, haric: Set<string>, kurtarma = false): DersHali[] {
+function dersSirasi(dersler: DersHali[], dun: Set<string>, haric: Set<string>, hedefler: Map<string, number>): DersHali[] {
   const aday = dersler.filter((d) => d.toplamKalan > 0 && !haric.has(d.ders_kodu));
-  const esikAltinda = (d: DersHali) => d.esikIhtiyaci > 0;
-  const oran = (d: DersHali) => esikAltinda(d)
-    ? 1 - d.esikIhtiyaci / Math.max(1, d.ilkEsik)
-    : 1 - d.toplamKalan / Math.max(1, d.ilkToplam);
-  // Kurtarma: eşiğe en az işi kalan ders önce — hızlı dersler önce güvenceye alınır.
+  const agirlik = (d: DersHali) => (hedefler.get(d.ders_kodu) ?? VARSAYILAN_HEDEF) / VARSAYILAN_HEDEF;
+  const oran = (d: DersHali) => (1 - d.toplamKalan / Math.max(1, d.ilkToplam)) / agirlik(d);
   const sirala = (liste: DersHali[]) => [...liste].sort((a, b) =>
-    Number(esikAltinda(b)) - Number(esikAltinda(a))
-    || (kurtarma ? a.esikIhtiyaci - b.esikIhtiyaci : 0)
-    || oran(a) - oran(b)
-    || b.esikIhtiyaci - a.esikIhtiyaci
+    oran(a) - oran(b)
+    || agirlik(b) - agirlik(a)
+    || b.toplamKalan - a.toplamKalan
     || a.ders_kodu.localeCompare(b.ders_kodu));
   const taze = sirala(aday.filter((d) => !dun.has(d.ders_kodu)));
   const tekrar = sirala(aday.filter((d) => dun.has(d.ders_kodu)));
   return [...taze, ...tekrar];
 }
 
-const dersSec = (dersler: DersHali[], dun: Set<string>, haric: Set<string>, kurtarma = false) => dersSirasi(dersler, dun, haric, kurtarma)[0] ?? null;
-
 /**
- * Tekrar sırası: en az kapsanan dersler önce. Oturumlar biliniyorsa (Faz H)
- * tekrar günlerine sığan dersler sınav anına göre dizilir: en geç sınav ilk
- * tekrar gününe, en erken sınav son güne; aynı oturum yan yana, yani aynı gün.
+ * Tekrar sırası (v5): bitmemiş konusu oranca çok olan ders önce, eşitse
+ * hedefi yüksek ders. Oturumlar biliniyorsa (Faz H) tekrar günlerine sığan
+ * dersler sınav anına göre dizilir: en geç sınav ilk tekrar gününe, en erken
+ * sınav son güne; aynı oturum yan yana, yani aynı gün.
  */
 export function tekrarSirasi(
   units: StudyUnit[], ilerleme: Map<string, UnitProgress>,
   oturumlar?: Map<string, { tarih: string; oturum: number }>, sigan = Infinity,
+  hedefler: Map<string, number> = new Map(),
 ): string[] {
-  const durumlar = dersDurumlari(units, ilerleme)
-    .sort((a, b) => a.kapsanan / ESIK_SORU - b.kapsanan / ESIK_SORU || a.ders_kodu.localeCompare(b.ders_kodu))
-    .map((d) => d.ders_kodu);
-  if (!oturumlar?.size) return durumlar;
+  const oranlar = new Map<string, { biten: number; toplam: number }>();
+  for (const u of units) {
+    if (u.tip !== "konu") continue;
+    const o = oranlar.get(u.ders_kodu) ?? { biten: 0, toplam: 0 };
+    const kayit = ilerleme.get(u.id);
+    o.biten += ilerlemeKatsayisi(kayit, kayit?.mevcut ?? ADIMLAR);
+    o.toplam += 1;
+    oranlar.set(u.ders_kodu, o);
+  }
+  const hedef = (k: string) => hedefler.get(k) ?? VARSAYILAN_HEDEF;
+  const dersler = Array.from(oranlar.entries())
+    .sort(([a, x], [b, y]) => x.biten / x.toplam - y.biten / y.toplam || hedef(b) - hedef(a) || a.localeCompare(b))
+    .map(([k]) => k);
+  if (!oturumlar?.size) return dersler;
   const an = (kod: string) => {
     const o = oturumlar.get(kod);
     return o ? `${o.tarih}#${String(o.oturum).padStart(2, "0")}` : "";
   };
-  const secilen = durumlar.slice(0, sigan);
-  const disarda = durumlar.slice(sigan);
+  const secilen = dersler.slice(0, sigan);
+  const disarda = dersler.slice(sigan);
   // Oturumu bilinmeyen ders en başa (sınavı en uzak sayılır); stabil sıralama kapsanmayı korur.
   return [...secilen].sort((a, b) => (an(b) || "~").localeCompare(an(a) || "~")).concat(disarda);
 }
 
 /** Tekrar günleri: sıradaki dersler, her gün farklı grup. */
-function tekrarDersleri(units: StudyUnit[], ilerleme: Map<string, UnitProgress>, sira: number, adet: number, siralama?: string[]): PlanDersi[] {
-  const kodlar = siralama ?? tekrarSirasi(units, ilerleme);
+function tekrarDersleri(units: StudyUnit[], sira: number, adet: number, kodlar: string[]): PlanDersi[] {
   if (!kodlar.length) return [];
   const secilen: PlanDersi[] = [];
   for (let i = 0; i < adet && i < kodlar.length; i++) {
@@ -348,6 +308,7 @@ const sinirla = (dk: number) => Math.min(TAVAN_DK, Math.max(TABAN_DK, Math.round
 export function haftalikPlanKur(g: PlanGirdisi): HaftalikPlan {
   let tekrarGunu = g.tekrarGunu ?? 4;
   const sinavGunSayisi = g.sinavGunSayisi ?? 2;
+  const hedefler = g.hedefler ?? new Map<string, number>();
 
   const units = g.units.filter((u) => u.dilim === g.dilim);
   const sinav = parseISO(g.sinavTarihi);
@@ -356,7 +317,7 @@ export function haftalikPlanKur(g: PlanGirdisi): HaftalikPlan {
   const sinavaKalan = differenceInCalendarDays(sinav, ilk);
   const sonDuzluk = sinavaKalan <= SON_DUZLUK_GUNU;
 
-  // Sınava kadarki çalışma günleri (tekrar günleri hariç) ve aralarındaki pazarlar.
+  // Sınava kadarki çalışma günleri (tekrar günleri hariç).
   const calismaGunleri = (tekrar: number) => {
     const l: Date[] = [];
     for (let d = ilk; differenceInCalendarDays(sinav, d) > tekrar; d = addDays(d, 1)) l.push(d);
@@ -364,43 +325,25 @@ export function haftalikPlanKur(g: PlanGirdisi): HaftalikPlan {
   };
   let W = calismaGunleri(tekrarGunu).length;
 
-  // Hedef: normalde konuların tamamı; son düzlükte günlük yükün sığdığı en
-  // yüksek güvenlik payı (16 → 14 → 12 soru).
-  const tam = dersHalleri(units, g.ilerleme, { zorluk: g.zorluk });
-  const tamamiIcin = tam.dersler.reduce((n, d) => n + d.toplamKalan, 0);
-  const esikIcin = tam.dersler.reduce((n, d) => n + d.esikIhtiyaci, 0);
-  let hedef: number | null = null;
-  let secim = tam;
-  let kurtarma = false;
-  if (sonDuzluk) {
-    for (const aday of [null, ...HEDEF_ADAYLARI]) {
-      const deneme = dersHalleri(units, g.ilerleme, { zorluk: g.zorluk, hedef: aday, secici: aday != null });
-      const is = deneme.dersler.reduce((n, d) => n + d.toplamKalan, 0);
-      hedef = aday;
-      secim = deneme;
-      if (is === 0 || (W > 0 && is / W <= TAVAN_DK * 0.8)) break;
-      // 12 doğruya yetecek konular bile sığmıyor: kurtarma (tekrar günü dışarıdan sabitlenmediyse).
-      if (aday === ESIK_SORU && g.tekrarGunu == null) kurtarma = true;
-    }
-  }
+  // v5: sınavın bütün konuları (ve finalde ön tekrarlar). Konu seçilmez.
+  const onTekrarlar = g.dilim === "final" ? onTekrarKuyrugu(g.units, g.ilerleme) : [];
+  const dersler = dersHalleri(units, g.ilerleme, { zorluk: g.zorluk, onTekrarlar });
+  const tamamiIcin = dersler.reduce((n, d) => n + d.toplamKalan, 0);
+  // Sıkışma: son düzlükte bütün iş günlere sığmıyor (tekrar günü dışarıdan sabitlenmediyse).
+  const kurtarma = sonDuzluk && g.tekrarGunu == null && tamamiIcin > 0 && (W <= 0 || tamamiIcin / W > TAVAN_DK * 0.8);
   if (kurtarma) {
     tekrarGunu = KURTARMA_TEKRAR_GUNU;
     W = calismaGunleri(tekrarGunu).length;
   }
   const pazarlar = calismaGunleri(tekrarGunu).filter((d) => d.getDay() === 0).length;
-  // Kurtarma: yabancı dil plana girmez. Son düzlük: İnkılap ve Türk Dili konu günü almaz.
-  const dersler = secim.dersler
-    .filter((d) => !(kurtarma && kurtarmadaDisarida(d.ders_kodu)))
-    .filter((d) => !(sonDuzluk && sonDuzluktaHafif(d.ders_kodu)));
-  const cekirdek = new Set(units.filter((u) => u.katman === "cekirdek").map((u) => u.ders_kodu));
   /** Ders listesi tekrar satırı olarak. */
-  const tekrarSatirlari = (kodlar: string[]) => tekrarDersleri(units, g.ilerleme, 0, kodlar.length, kodlar);
-  /** Oturumu o gün olan dersler, oturum sırasıyla (kurtarmada yabancı dil hariç). */
+  const tekrarSatirlari = (kodlar: string[]) => tekrarDersleri(units, 0, kodlar.length, kodlar);
+  /** Oturumu o gün olan dersler, oturum sırasıyla. */
   const oturumDersleri = (tarih: string) => Array.from(g.oturumlar?.entries() ?? [])
-    .filter(([kod, o]) => o.tarih === tarih && units.some((u) => u.ders_kodu === kod) && !(kurtarma && kurtarmadaDisarida(kod)))
+    .filter(([kod, o]) => o.tarih === tarih && units.some((u) => u.ders_kodu === kod))
     .sort((a, b) => a[1].oturum - b[1].oturum || a[0].localeCompare(b[0]))
     .map(([kod]) => kod);
-  const kalanIs = dersler.reduce((n, d) => n + d.toplamKalan, 0);
+  const kalanIs = tamamiIcin;
 
   // Boş gün: pazarlar çıkınca da yük rahatsa pazarlar boş.
   const bosGun = (g.bosGun ?? "otomatik") === "otomatik" && W - pazarlar > 0
@@ -415,13 +358,13 @@ export function haftalikPlanKur(g: PlanGirdisi): HaftalikPlan {
   const gunler: PlanGunu[] = [];
   let dun = new Set<string>();
   let bitenTekrar = 0;
-  const sinavTekrari = tekrarSirasi(units, g.ilerleme, g.oturumlar, tekrarGunu * tekrarAdedi)
-    .filter((kod) => !(kurtarma && kurtarmadaDisarida(kod)));
+  const genelSira = tekrarSirasi(units, g.ilerleme, undefined, Infinity, hedefler);
+  const sinavTekrari = tekrarSirasi(units, g.ilerleme, g.oturumlar, tekrarGunu * tekrarAdedi, hedefler);
   for (let d = ilk; d <= son; d = addDays(d, 1)) {
     const tarih = tarihStr(d);
     const sinavaGun = differenceInCalendarDays(sinav, d);
     if (sinavaGun <= 0 && sinavaGun > -sinavGunSayisi) {
-      // Kurtarma: ilk sınav günü öğleden sonra ertesi günün dersleri.
+      // Sıkışma: ilk sınav günü öğleden sonra ertesi günün dersleri.
       const yarin = kurtarma && sinavaGun > 1 - sinavGunSayisi ? oturumDersleri(tarihStr(addDays(d, 1))) : [];
       gunler.push({ tarih, tur: "sinav", dersler: tekrarSatirlari(yarin) });
       dun = new Set();
@@ -434,19 +377,14 @@ export function haftalikPlanKur(g: PlanGirdisi): HaftalikPlan {
     }
     const sinavGunuDersleri = kurtarma && sinavaGun === 1 ? oturumDersleri(g.sinavTarihi) : [];
     if (sinavGunuDersleri.length) {
-      // Kurtarma, oturumlar biliniyor: sınavdan önceki gün o sabahın bütün dersleri.
+      // Sıkışma, oturumlar biliniyor: sınavdan önceki gün o sabahın bütün dersleri.
       gunler.push({ tarih, tur: "tekrar", dersler: tekrarSatirlari(sinavGunuDersleri) });
       dun = new Set();
       continue;
     }
     if (sinavaGun <= tekrarGunu) {
       // Gün sırası sınava uzaklıktan: hafta ortasında yeniden planlansa da aynı gün aynı dersler.
-      // Kurtarma: önce çalışma günlerine sığmayan dersler — onlara çıkmış sorulardan dokunulur.
-      const sigmayanDers = kurtarma
-        ? dersler.filter((d) => d.kuyruk.length).sort((a, b) => b.esikIhtiyaci - a.esikIhtiyaci).map((d) => d.ders_kodu)
-        : [];
-      const siralama = sigmayanDers.length ? [...sigmayanDers, ...sinavTekrari.filter((k) => !sigmayanDers.includes(k))] : sinavTekrari;
-      gunler.push({ tarih, tur: "tekrar", dersler: tekrarDersleri(units, g.ilerleme, tekrarGunu - sinavaGun, tekrarAdedi, siralama) });
+      gunler.push({ tarih, tur: "tekrar", dersler: tekrarDersleri(units, tekrarGunu - sinavaGun, tekrarAdedi, sinavTekrari) });
       dun = new Set();
       continue;
     }
@@ -455,39 +393,25 @@ export function haftalikPlanKur(g: PlanGirdisi): HaftalikPlan {
       dun = new Set();
       continue;
     }
-    // Kurtarma: günün ana dersi çekirdek bir ders (kalmadıysa herhangi biri).
-    // Çekirdekler "kendi ihtiyacına oranla en az ilerlemiş önce" döner ki beşi de gelsin.
-    const anaAdaylari = kurtarma ? dersler.filter((x) => cekirdek.has(x.ders_kodu)) : dersler;
-    const ana = dersSec(anaAdaylari, dun, new Set()) ?? dersSec(dersler, dun, new Set(), kurtarma);
+    const ana = dersSirasi(dersler, dun, new Set(), hedefler)[0];
     if (!ana) {
-      // Seçilen konular bitti: kalan günler tekrar.
-      gunler.push({ tarih, tur: "tekrar", dersler: tekrarDersleri(units, g.ilerleme, bitenTekrar++, 2) });
+      // Bütün konular bitti: kalan günler tekrar.
+      gunler.push({ tarih, tur: "tekrar", dersler: tekrarDersleri(units, bitenTekrar++, 2, genelSira) });
       dun = new Set();
       continue;
     }
     const gunDersleri: PlanDersi[] = [];
     const ekle = (ders: DersHali, parcalar: PlanParcasi[]) =>
       gunDersleri.push({ ders_kodu: ders.ders_kodu, tur: "konu", dakika: parcalar.reduce((n, p) => n + p.dakika, 0), parcalar });
-    // Kurtarmada ana ders bütçenin yarısını alır; kalanı ikinci ana derse ve kısa derse.
-    // Zincirli derste (Matematik) konu zinciri kopmasın: o gün üç konuya kadar, ders tek başına.
+    // Sıkışmada zincirli derste (Matematik) konu zinciri kopmasın: o gün üç konuya kadar.
     const zincir = kurtarma && ZINCIRLI_DERSLER.has(ana.ders_kodu);
-    ekle(ana, zincir ? konuAl(ana, Math.round(butce * 1.25), true, 3) : konuAl(ana, kurtarma ? Math.round(butce * 0.5) : butce));
+    ekle(ana, zincir ? konuAl(ana, Math.round(butce * 1.25), true, 3) : konuAl(ana, butce));
     let kalan = butce - gunDersleri[0].dakika;
     // Günün işi küçük kaldıysa ikinci ders: ilk konusu kalan yere bütün
     // sığan, sırası en önde olan ders. Yarım konu ikinci derse bölünmez.
-    // Kurtarma: önce ikinci bir çekirdek ders (bir konu), sonra kısa derslerden
-    // bir konu. Kısa dersler de dönüşümlü gelir; uzun konusu (BİT) bölünebilir.
-    const kisalar = dersler.filter((x) => !cekirdek.has(x.ders_kodu));
-    const gruplar: [DersHali[], boolean][] = kurtarma
-      // Zincirli ders ikinci sırada tek konuyla bölünmesin: yalnız ana ders olarak gelir.
-      ? [[dersSirasi(anaAdaylari.filter((x) => !ZINCIRLI_DERSLER.has(x.ders_kodu)), dun, new Set([ana.ders_kodu])), false], [dersSirasi(kisalar, dun, new Set()), true]]
-      : [[dersSirasi(dersler, dun, new Set([ana.ders_kodu])), false]];
-    for (const [grup, kisa] of gruplar) {
-      // Kurtarma: kısa dersin parçası gün dolu olsa da gelir (her gün bir kısa ders).
-      const yer = kurtarma && kisa ? Math.max(kalan, KISA_DERS_DK) : kalan;
-      if (yer < 20) continue;
-      for (const ikinci of grup) {
-        const p = konuAl(ikinci, yer, kisa, kurtarma ? 1 : GUNLUK_KONU);
+    if (kalan >= 20) {
+      for (const ikinci of dersSirasi(dersler, dun, new Set([ana.ders_kodu]), hedefler)) {
+        const p = konuAl(ikinci, kalan, false, GUNLUK_KONU);
         if (!p.length) continue;
         ekle(ikinci, p);
         kalan -= gunDersleri[gunDersleri.length - 1].dakika;
@@ -499,74 +423,67 @@ export function haftalikPlanKur(g: PlanGirdisi): HaftalikPlan {
     dun = new Set(gunDersleri.map((s) => s.ders_kodu));
   }
 
-  // Kural 11: sığmayan ana ders konuları sınavından önceki son uygun güne.
+  // Sıkışma: sığmayan konular atılmaz. Her ders, sınavından önceki çalışma
+  // günlerine sondan başa birer konu eklenerek dağıtılır; hedefi yüksek ders önce.
   let eklenen = 0;
-  if (kurtarma) {
-    const ek = new Map<string, number>();
+  const sigmayanVar = dersler.some((d) => d.kuyruk.length);
+  if (sigmayanVar && differenceInCalendarDays(sinav, son) <= tekrarGunu) {
     const sinavi = (kod: string) => g.oturumlar?.get(kod)?.tarih ?? g.sinavTarihi;
-    const sonGun = (once: PlanGunu[], tur: GunTuru) => [...once].reverse().find((x) => x.tur === tur);
-    const eksikler = dersler
-      .filter((d) => cekirdek.has(d.ders_kodu) && d.kuyruk.length)
-      .sort((a, b) => a.esikIhtiyaci - b.esikIhtiyaci || a.ders_kodu.localeCompare(b.ders_kodu));
+    const hedef = (k: string) => hedefler.get(k) ?? VARSAYILAN_HEDEF;
+    const eksikler = dersler.filter((d) => d.kuyruk.length)
+      .sort((a, b) => hedef(b.ders_kodu) - hedef(a.ders_kodu) || a.ders_kodu.localeCompare(b.ders_kodu));
     for (const d of eksikler) {
       const tarih = sinavi(d.ders_kodu);
-      const once = gunler.filter((x) => x.tarih < tarih);
-      const hedefGun = tarih > g.sinavTarihi
-        // İkinci sınav gününün dersi: ilk sınav gününün öğleden sonrası.
-        ? once.find((x) => x.tur === "sinav") ?? sonGun(once, "calisma")
-        : sonGun(once, "calisma") ?? sonGun(once, "tekrar");
-      if (!hedefGun) continue;
-      const parcalar: PlanParcasi[] = [];
-      while (d.kuyruk.length) {
-        const q = d.kuyruk[0];
-        const kullanilan = ek.get(hedefGun.tarih) ?? 0;
-        if (kullanilan + q.kalan > EK_TAVAN_DK) break;
-        parcalar.push({ unit_id: q.unit.id, baslik: q.unit.baslik, dakika: q.kalan, devam: q.kalan < q.baslangic, bitiyor: true, kurtarma: true });
-        ek.set(hedefGun.tarih, kullanilan + q.kalan);
-        d.toplamKalan -= q.kalan;
-        d.kuyruk.shift();
+      const adaylar = gunler.filter((x) => x.tarih < tarih && x.tur === "calisma").reverse();
+      // Çalışma günü kalmadıysa sınav öncesi tekrar günü ya da (ikinci sınav gününün dersi) ilk sınav günü.
+      if (!adaylar.length) {
+        const yedek = tarih > g.sinavTarihi
+          ? gunler.find((x) => x.tur === "sinav" && x.tarih < tarih)
+          : [...gunler].reverse().find((x) => x.tarih < tarih && x.tur === "tekrar");
+        if (yedek) adaylar.push(yedek);
       }
-      if (!parcalar.length) continue;
-      eklenen += parcalar.length;
-      const dakika = parcalar.reduce((n, p) => n + p.dakika, 0);
-      const mevcut = hedefGun.dersler.find((x) => x.ders_kodu === d.ders_kodu && x.tur === "konu");
-      if (mevcut) {
-        mevcut.parcalar.push(...parcalar);
-        mevcut.dakika += dakika;
-      } else {
-        // Yeni konu satırı tekrar satırlarından önce: önce yeni konu, sonra tekrar.
-        const satir: PlanDersi = { ders_kodu: d.ders_kodu, tur: "konu", dakika, parcalar };
-        const yer = hedefGun.dersler.findIndex((x) => x.tur === "tekrar");
-        if (yer === -1) hedefGun.dersler.push(satir);
-        else hedefGun.dersler.splice(yer, 0, satir);
+      if (!adaylar.length) continue;
+      let i = 0;
+      while (d.kuyruk.length) {
+        const q = d.kuyruk.shift()!;
+        const hedefGun = adaylar[i++ % adaylar.length];
+        const parca = { ...parcaYap(q, q.kalan), kurtarma: true };
+        d.toplamKalan -= q.kalan;
+        eklenen += 1;
+        const mevcut = hedefGun.dersler.find((x) => x.ders_kodu === d.ders_kodu && x.tur === "konu");
+        if (mevcut) {
+          mevcut.parcalar.push(parca);
+          mevcut.dakika += parca.dakika;
+        } else {
+          // Yeni konu satırı tekrar satırlarından önce: önce yeni konu, sonra tekrar.
+          const satir: PlanDersi = { ders_kodu: d.ders_kodu, tur: "konu", dakika: parca.dakika, parcalar: [parca] };
+          const yer = hedefGun.dersler.findIndex((x) => x.tur === "tekrar");
+          if (yer === -1) hedefGun.dersler.push(satir);
+          else hedefGun.dersler.splice(yer, 0, satir);
+        }
       }
     }
   }
 
   const uyarilar: string[] = [];
   const kapasite = etkinGun * TAVAN_DK;
-  const sigmayan = dersler.reduce((n, d) => n + d.kuyruk.length, 0);
-  if (sonDuzluk && !kurtarma && sigmayan > 0 && differenceInCalendarDays(sinav, son) <= tekrarGunu) {
-    uyarilar.push(`Seçtiğim konuların ${sigmayan} tanesi tekrar günlerinden önce sığmadı; birkaç gün biraz fazla çalışırsan yetişir.`);
-  }
   if (kurtarma) {
-    uyarilar.push("Kalan günlere geçmeye yetecek konuların hepsi bile sığmıyor: kurtarma planı kurdum. Ana dersler önce, her konuda önce çıkmış sorular; tekrar sınavdan önceki gün.");
-    if (eklenen) uyarilar.push(`Ana derslerin eşiğe yetmeyen ${eklenen} konusunu sınavından önceki son güne ekledim; o günler biraz daha dolu.`);
-  } else if (secim.birakilan.length) {
-    uyarilar.push(`Sınava kadar her konu sığmıyor: ${secim.birakilan.length} konuyu bilerek bıraktım, her dersi geçme çizgisine taşıyacak konular plana girdi.`);
+    uyarilar.push("Kalan günlere bütün konular rahat sığmıyor. Hiçbir konuyu bırakmadım: tekrarı sınavdan önceki tek güne indirdim, her konuda önce çıkmış sorular. Notu düşük dersler önde.");
+  }
+  if (eklenen) {
+    uyarilar.push(`Günlere sığmayan ${eklenen} konuyu derslerin sınavından önceki son çalışma günlerine ekledim; o günler daha dolu.`);
   } else if (!sonDuzluk && tamamiIcin > kapasite) {
-    uyarilar.push("Bu tempoyla bütün konular sığmayabilir. Sınava iki hafta kala, geçmeye yetecek konuları seçen son düzlük planı kurulacak.");
+    uyarilar.push("Bu tempoyla bütün konular sığmayabilir; sınava yaklaştıkça günler daha dolu olacak.");
   }
 
   return {
     gunler,
     mod: kurtarma ? "kurtarma" : sonDuzluk ? "son-duzluk" : "normal",
-    hedef_soru: hedef,
-    birakilan: secim.birakilan,
+    hedef_soru: null,
+    birakilan: [],
     bos_gun: bosGun,
     calisma_gunu: W,
     sinava_kadar_kapasite_dk: kapasite,
-    esik_icin_gereken_dk: esikIcin,
     tamami_icin_gereken_dk: tamamiIcin,
     uyarilar,
   };
@@ -615,9 +532,9 @@ export function haftaAnahtari(tarih: string): string {
  *
  * Gönderim anına yakın bir an ver, ileri bir an verme: o ana kadar plan her
  * açılışta yeniden kurulur ve gün içinde işaretlenen ilerleme bugünün konularını
- * kaydırır (11 Kasım'da 15 saat ileri verilmişti).
+ * kaydırır (11 Kasım'da 15 saat ileri verilmişti). 2 Aralık: v5 — bütün konular, sıra nottan, ön tekrar.
  */
-export const PLAN_SURUM_ANI = "2026-11-11T00:25:00Z";
+export const PLAN_SURUM_ANI = "2026-12-01T22:49:00Z";
 
 export type YenidenKurNedeni = "yeni-hafta" | "son-duzluk" | "gunluk" | "geri-donus";
 

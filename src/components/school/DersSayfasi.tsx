@@ -3,7 +3,7 @@
 // Ders sayfası (Plan v3, Faz D).
 //
 // Okul sekmesindeki "Dersler" bölümünde bir derse basınca tam ekran açılır:
-// üstte dersin durumu (eşik, kalan iş, bu haftanın planı, notun), altta vize
+// üstte dersin durumu (konular, kalan iş, bu haftanın planı, notun), altta vize
 // ve final konuları. Konuya basınca gün sayfasındaki föyün aynısı açılır —
 // plan dışı bir konuyu da aynı yolla çalışırsın. İşaretlemeler gün sayfası ve
 // Okul sekmesiyle aynı tablolara yazılır.
@@ -18,7 +18,7 @@ import { hedefHafta } from "@/lib/haftalik-plan";
 import { ADIMLAR, ilerlemeKatsayisi } from "@/lib/ilerleme";
 import type { StudyUnit } from "@/lib/study-plan";
 import { konuAdi } from "@/lib/gun-sayfasi";
-import { dersOzetleri, soruSayisi } from "@/lib/ders-paneli";
+import { dersOzetleri } from "@/lib/ders-paneli";
 import { AltBaslik, Bos, Foy, useKonuCalisma, type Ortak } from "./KonuFoyu";
 import { KonuChecklist } from "./KonuChecklist";
 
@@ -31,7 +31,7 @@ export function DersSayfasi() {
 
 function DersSayfasiIcerik({ kod }: { kod: string }) {
   const { user, openDersSayfasi, events } = useAppStore();
-  // Faz H: vizeden sonra eşik hesabı final konularına göre.
+  // Faz H: vizeden sonra özet final konularına göre.
   const dilim = useMemo(() => enYakinSinav(events, new Date().toLocaleDateString("sv-SE"))?.dilim ?? "vize", [events]);
   const kapat = useCallback(() => openDersSayfasi(null), [openDersSayfasi]);
   const k = useKonuCalisma(kapat);
@@ -51,7 +51,9 @@ function DersSayfasiIcerik({ kod }: { kod: string }) {
   const course = data?.courses.find((c) => c.kod === kod);
   const ozet = useMemo(() => data && dersOzetleri({
     kodlar: [kod], units: data.units, ilerleme: k.ilerleme, adimHaritasi: k.adimHaritasi, haftaSatirlari, dilim,
+    vizeNotlari: new Map(data.grades.map((g) => [g.ders_kodu, g.vize])),
   })[0], [data, kod, k.ilerleme, k.adimHaritasi, haftaSatirlari, dilim]);
+  const dilimAd = dilim === "final" ? "Final" : "Vize";
   const ortak = k.ortak(kod);
   const grade = data?.grades.find((g) => g.ders_kodu === kod);
   const konuSayisi = ozet ? ozet.konular.vize.length + ozet.konular.final.length : 0;
@@ -99,8 +101,8 @@ function DersSayfasiIcerik({ kod }: { kod: string }) {
               </div>
 
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 lg:gap-4">
-                <Kutucuk baslik="Vize kapsamı" deger={`%${ozet.yuzde}`} alt={ozet.esikte ? "eşikte ✓" : `eşiğe ${soruSayisi(ozet.esige_kalan)}`} iyi={ozet.esikte} />
-                <Kutucuk baslik="Vizeye kalan" deger={ozet.kalan_konu ? `${ozet.kalan_konu} konu` : "yok"} alt={`${ozet.konular.vize.length} vize konusu`} />
+                <Kutucuk baslik={`${dilimAd} konuları`} deger={`${ozet.biten_konu}/${ozet.toplam_konu} bitti`} alt={`%${ozet.yuzde} · hepsi planda`} iyi={ozet.toplam_konu > 0 && ozet.biten_konu === ozet.toplam_konu} />
+                <Kutucuk baslik={dilim === "final" ? "Finale kalan" : "Vizeye kalan"} deger={ozet.kalan_konu ? `${ozet.kalan_konu} konu` : "yok"} alt={`${ozet.toplam_konu} ${dilimAd.toLocaleLowerCase("tr-TR")} konusu`} />
                 <Kutucuk
                   baslik="Bu hafta"
                   deger={ozet.buHafta.length ? `${ozet.buHafta.length} konu` : "planda yok"}
@@ -109,13 +111,14 @@ function DersSayfasiIcerik({ kod }: { kod: string }) {
                 <Kutucuk
                   baslik="Notun"
                   deger={grade?.harf ?? grade?.statu ?? (grade?.vize != null ? `Vize ${grade.vize}` : "—")}
-                  alt={requiredFinal(grade?.vize) != null ? `finalde en az ${requiredFinal(grade?.vize)}` : "sınavdan sonra gir"}
+                  alt={ozet.gereken != null ? `finalde en az ${requiredFinal(grade?.vize)} (${ozet.gereken} doğru) · hedef ${ozet.hedef}` : "sınavdan sonra gir"}
                 />
               </div>
 
               <div className="rounded-2xl p-4 sm:p-5 lg:p-10" style={{ background: "var(--surface-raised)", border: "0.5px solid var(--border-default)" }}>
                 <KonuListesi
                   baslik={`Vize konuları (${ozet.konular.vize.length})`}
+                  aciklama={dilim === "final" ? "Final kapsamında değil; vizede eksik kalan temel kısımlar planda ön tekrar olarak geliyor." : undefined}
                   konular={ozet.konular.vize}
                   buHafta={ozet.buHafta}
                   acik={acik}
@@ -126,7 +129,7 @@ function DersSayfasiIcerik({ kod }: { kod: string }) {
                 {ozet.konular.final.length > 0 && (
                   <KonuListesi
                     baslik={`Final konuları (${ozet.konular.final.length})`}
-                    aciklama="Vizeden sonra plana girer; istersen şimdiden çalışabilirsin."
+                    aciklama={dilim === "final" ? "Finalin konuları; hepsi planda." : "Vizeden sonra plana girer; istersen şimdiden çalışabilirsin."}
                     konular={ozet.konular.final}
                     buHafta={ozet.buHafta}
                     acik={acik}
@@ -199,7 +202,7 @@ function KonuListesi({ baslik, aciklama, konular, buHafta, acik, setAcik, ortak,
                     {u.konu_no ? `Konu ${u.konu_no} — ` : ""}{konuAdi(u.baslik)}
                   </span>
                   <span className="block text-[11px] lg:text-[13px] mt-0.5" style={{ color: "var(--text-tertiary)" }}>
-                    {soruSayisi(u.soru_degeri)} değerinde
+                    {u.dilim === "final" ? "Final konusu" : "Vize konusu"}
                     {u.zorluk ? <> · <ZorlukRozeti zorluk={u.zorluk} /></> : null}
                     {buHafta.includes(u.id) && <span style={{ color: "var(--tag-school-text)" }}> · bu haftanın planında</span>}
                   </span>

@@ -21,8 +21,8 @@ import { useAppStore } from "@/lib/store";
 import { buildSchoolDemoData } from "@/lib/school-data";
 import { araliktakiPlan, gununPlani, planAraligi, planEtkinlikId, planiHesapla, type PlanSatiri } from "@/lib/haftalik-plan-kayit";
 import { konuBitti, konuSirasi, planTarihleri } from "@/lib/ders-paneli";
-import { ADIMLAR } from "@/lib/ilerleme";
-import { ESIK_SORU } from "@/lib/study-plan";
+import { ADIMLAR, type Adim } from "@/lib/ilerleme";
+import { ON_TEKRAR_ADIMI, onTekrarBitti } from "@/lib/final-hedef";
 import type { PlanParcasi } from "@/lib/haftalik-plan";
 import { eksikKonular, gununSorulari, konuAdi, tekrarSorulari } from "@/lib/gun-sayfasi";
 import { AltBaslik, Bos, Foy, KonuBasligi, SoruAkisi, useKonuCalisma, type Ortak } from "./KonuFoyu";
@@ -236,7 +236,9 @@ function GunSayfasiIcerik({ tarih }: { tarih: string }) {
                 <h2 className="text-[17px] lg:text-[24px] font-semibold leading-snug">{dersAdi(kod)}</h2>
                 {satir.tur === "tekrar"
                   ? <TekrarBolumu parcalar={satir.parcalar.filter((p) => !bugunKonular.has(p.unit_id))} dersKodu={kod} {...ortak} />
-                  : satir.parcalar.map((p, j) => <KonuFoyuBolumu key={p.unit_id} parca={p} ilk={j === 0} {...ortak} />)}
+                  : satir.parcalar.map((p, j) => p.on_tekrar
+                    ? <OnTekrarBolumu key={`on-${p.unit_id}`} parca={p} ilk={j === 0} {...ortak} />
+                    : <KonuFoyuBolumu key={p.unit_id} parca={p} ilk={j === 0} {...ortak} />)}
                 {satir.tur !== "tekrar" && <EsikUstuBolumu dersKodu={kod} parcalar={satir.parcalar} ileriPlan={ileriPlan} tarih={tarih} {...ortak} />}
               </section>
             );
@@ -276,6 +278,40 @@ function parcaCumlesi(p: PlanParcasi): string | null {
   if (!p.devam) return "Konu uzun: bugün başla, aşağıdaki \"Bugün\" adımlarını yap; kalanı sonraki çalışmada.";
   if (!p.bitiyor) return "Önceki günden devam: bugün biraz daha ilerle, kalanı sonraki çalışmada.";
   return "Önceki günden devam: bugün bitir.";
+}
+
+/**
+ * Ön tekrar (v5, 2 Aralık): vizede eksik kalan temel kısım. Föy vize
+ * konusunun malzemesiyle açılır ama konunun dört adımına dokunulmaz; bitince
+ * "Ön tekrarı bitirdim" ile `ontekrar` işareti yazılır ve plan bir daha koymaz.
+ */
+function OnTekrarBolumu({ parca, ilk, ...o }: Ortak & { parca: PlanParcasi; ilk: boolean }) {
+  const [malzeme, setMalzeme] = useState(false);
+  const unit = o.unitById.get(parca.unit_id);
+  const bitti = onTekrarBitti(o.ilerleme.get(parca.unit_id) as { adimlar?: Record<string, string | null> | null } | undefined);
+  return (
+    <div className={ilk ? "mt-1" : "mt-5 pt-4"} style={ilk ? undefined : { borderTop: "0.5px solid var(--border-default)" }}>
+      <h3 className="text-[15px] lg:text-[19px] font-medium leading-snug">{parca.baslik}</h3>
+      <p className="text-[12px] lg:text-[14px] mt-1 leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+        Vizede bu kısım eksik kaldı; final konuları bunun üstüne kuruluyor. Bütün konuyu baştan çalışman gerekmiyor:
+        {unit ? ` "${konuAdi(unit.baslik)}" konusunun` : " vize konusunun"} malzemesinden yalnız bu kısmı tekrar et, birkaç soru çöz.
+      </p>
+      <div className="flex items-center gap-2 mt-3 flex-wrap">
+        <button
+          onClick={() => o.onAdim(parca.unit_id, ON_TEKRAR_ADIMI as Adim, !bitti)}
+          disabled={o.salt || o.mesgul === parca.unit_id}
+          className={`cp-btn min-h-11 ${bitti ? "cp-btn-ghost" : "cp-btn-primary"} disabled:opacity-50`}
+        >
+          {bitti ? "Ön tekrar bitti ✓ (geri al)" : "Ön tekrarı bitirdim"}
+        </button>
+        <button onClick={() => setMalzeme(!malzeme)} aria-expanded={malzeme} className="cp-btn cp-btn-ghost min-h-11 text-[12px]">
+          <ChevronRight size={13} className="transition-transform" style={{ transform: malzeme ? "rotate(90deg)" : undefined }} />
+          Malzeme (vize konusu)
+        </button>
+      </div>
+      {malzeme && <Foy unitId={parca.unit_id} butce={parca.dakika} bitiyor={parca.bitiyor} {...o} />}
+    </div>
+  );
 }
 
 /** Normal gün: bir konu (ya da konunun bugünkü kısmı) föy olarak. */
@@ -334,23 +370,22 @@ function TekrarBolumu({ parcalar, dersKodu, ...o }: Ortak & { parcalar: PlanParc
 }
 
 /**
- * Eşiği aşmak için (11 Kasım, Berat: "eşiği aşabilirsem kaç konu var, ayrıca
- * göstersin"): plan 12 doğruya yetecek konuları alıyor; burada dersin sınav
- * dilimindeki, bitmemiş ve hiçbir plan gününde olmayan konuları, föyleriyle.
+ * Planda olmayan konular (11 Kasım, Bera: "hangi konulara çalışmadığımı bilmek
+ * benim hakkım"): dersin sınav dilimindeki, bitmemiş ve hiçbir plan gününde
+ * olmayan konuları, föyleriyle. v5'te bütün konular plana girdiği için bu
+ * liste ancak plan bayatsa ya da konu yeni eklendiyse dolar.
  */
 function EsikUstuBolumu({ dersKodu, parcalar, ileriPlan, tarih, ...o }: Ortak & { dersKodu: string; parcalar: PlanParcasi[]; ileriPlan: PlanSatiri[]; tarih: string }) {
   const [acik, setAcik] = useState<string | null>(null);
   const [liste, setListe] = useState(false);
   const konular = useMemo(() => {
-    const dilim = o.unitById.get(parcalar[0]?.unit_id ?? "")?.dilim ?? "vize";
+    // Ön tekrar parçası vize konusuna bağlı: dilimi dersin asıl konusundan al.
+    const dilim = o.unitById.get(parcalar.find((p) => !p.on_tekrar)?.unit_id ?? parcalar[0]?.unit_id ?? "")?.dilim ?? "vize";
     const planli = planTarihleri(ileriPlan, tarih);
     const bugun = new Set(parcalar.map((p) => p.unit_id));
     const kapsam = o.data.units.filter((u) => u.tip === "konu" && u.ders_kodu === dersKodu && u.dilim === dilim);
     const bitti = (id: string) => konuBitti(o.ilerleme.get(id), o.adimHaritasi.get(id) ?? ADIMLAR);
-    // Bitenler + plandakiler (bugün dahil) 12 doğruya yetiyor mu: başlık buna göre.
-    const planla = kapsam.filter((u) => bitti(u.id) || bugun.has(u.id) || planli.has(u.id)).reduce((n, u) => n + u.soru_degeri, 0);
     return {
-      yetiyor: planla >= ESIK_SORU - 0.01,
       liste: kapsam.filter((u) => !bugun.has(u.id) && !planli.has(u.id) && !bitti(u.id)).sort(konuSirasi),
     };
   }, [o.data.units, o.unitById, o.ilerleme, o.adimHaritasi, parcalar, ileriPlan, tarih, dersKodu]);
@@ -361,12 +396,10 @@ function EsikUstuBolumu({ dersKodu, parcalar, ileriPlan, tarih, ...o }: Ortak & 
         <ChevronRight size={14} className="shrink-0 transition-transform" style={{ transform: liste ? "rotate(90deg)" : undefined }} />
         <span className="flex-1 min-w-0">
           <span className="block text-[13px] lg:text-[16px] font-semibold">
-            {konular.yetiyor ? "Eşiği aşmak istersen" : "Planda olmayan konular"} · {konular.liste.length} konu
+            Planda olmayan konular · {konular.liste.length} konu
           </span>
           <span className="block text-[11px] lg:text-[13px]" style={{ color: "var(--text-tertiary)" }}>
-            {konular.yetiyor
-              ? "Plandaki konular bu dersten 12 doğruya yetiyor. Bunlar planda olmayan, henüz çalışmadığın konular: vaktin kalırsa güvenlik payı."
-              : "Kalan günlere bu dersten bu kadar konu sığdı; 12 doğruya yetmesi için bunlardan da çalışman gerekebilir. Vaktin olursa önce bunlara bak."}
+            Bütün konuların planda olması gerekiyor; bunlar henüz bir güne yerleşmemiş. "Yeniden planla"ya basarsan plana girerler.
           </span>
         </span>
       </button>

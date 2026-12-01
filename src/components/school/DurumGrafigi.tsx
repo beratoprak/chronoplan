@@ -1,15 +1,16 @@
 "use client";
 
-// Sınav dilimindeki durumun grafiği (11 Kasım, Berat: "şu anki vaziyetin
-// detaylı bir sunumu"). Her ders bir çubuk, her konu çubukta bir dilim:
-// genişliği sınavda getirdiği soru kadar, rengi hali kadar. Dikey çizgi 12
-// doğru eşiği. Derse basınca konuları tek tek açılır.
+// Sınav dilimindeki durumun grafiği (11 Kasım, Bera: "şu anki vaziyetin
+// detaylı bir sunumu"). Her ders bir çubuk, her konu çubukta eşit bir dilim,
+// rengi hali kadar. v5 (2 Aralık): soru değeri ve 12 doğru çizgisi yok —
+// konulardan eşit soru çıkmıyor; hedef dersin notundan yazıyla gösterilir.
+// Derse basınca konuları tek tek açılır.
 
 import { useState } from "react";
 import { format, parseISO } from "date-fns";
 import { tr } from "date-fns/locale";
 import { BarChart3, ChevronRight } from "lucide-react";
-import { KONU_HALI_SIRASI, soruSayisi, type DersDurumu, type KonuHali } from "@/lib/ders-paneli";
+import { KONU_HALI_SIRASI, type DersDurumu, type KonuHali } from "@/lib/ders-paneli";
 
 export const HAL: Record<KonuHali, { ad: string; renk: string; aciklama: string }> = {
   bitti: { ad: "Bitti", renk: "var(--priority-low-text)", aciklama: "Hakimim dedin ya da bütün adımları yaptın" },
@@ -31,8 +32,6 @@ export function DurumGrafigi({ durumlar, dersAdi, dilimAdi, onDers }: {
 
   const tum = durumlar.flatMap((d) => d.konular);
   const sayac = Object.fromEntries(KONU_HALI_SIRASI.map((h) => [h, tum.filter((k) => k.hal === h).length])) as Record<KonuHali, number>;
-  const esikte = durumlar.filter((d) => d.esikte).length;
-  const planlaEsikte = durumlar.filter((d) => d.planlaEsikte).length;
   const kalan = tum.length - sayac.bitti;
 
   return (
@@ -63,12 +62,11 @@ export function DurumGrafigi({ durumlar, dersAdi, dilimAdi, onDers }: {
         ))}
       </div>
       <p className="text-[12px] mt-2 leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-        {dilimAdi} kapsamında {tum.length} konu var; {kalan} tanesi bitmedi. Şu an {esikte} derste 12 doğru eşiğindesin.
-        Plandaki konuları bitirirsen {planlaEsikte} ders eşiğe ulaşıyor.
+        {dilimAdi} kapsamında {tum.length} konu var; {kalan} tanesi bitmedi. Planın hedefi bütün konuları bitirmek.
         {sayac.basladin + sayac.dokunulmadi > 0 && ` Planda olmayan ${sayac.basladin + sayac.dokunulmadi} konu daha var; gün sayfasında her dersin altında duruyorlar.`}
       </p>
 
-      {/* Ders ders: dilim genişliği = konunun soru değeri; çizgi = 12 doğru. */}
+      {/* Ders ders: her konu eşit genişlikte. */}
       <ul className="mt-3">
         {durumlar.map((d) => {
           const ac = acik === d.kod;
@@ -85,15 +83,14 @@ export function DurumGrafigi({ durumlar, dersAdi, dilimAdi, onDers }: {
                     <span
                       key={k.id}
                       title={`${kisaKonu(k.baslik)} · ${HAL[k.hal].ad}`}
-                      style={{ width: `${d.toplam ? (k.soru / d.toplam) * 100 : 0}%`, background: HAL[k.hal].renk, borderRight: "1.5px solid var(--surface-raised)" }}
+                      style={{ width: `${100 / Math.max(1, d.konular.length)}%`, background: HAL[k.hal].renk, borderRight: "1.5px solid var(--surface-raised)" }}
                     />
                   ))}
-                  <span className="absolute -inset-y-0 w-0.5" style={{ left: `${d.esikYeri}%`, background: "var(--text-primary)" }} aria-hidden />
                 </span>
                 <span className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1 text-[10px]" style={{ color: "var(--text-tertiary)" }}>
                   {KONU_HALI_SIRASI.filter((h) => d.sayac[h] > 0).map((h) => <span key={h}>{HAL[h].ad} {d.sayac[h]}</span>)}
-                  <span className="ml-auto" style={{ color: d.esikte ? "var(--priority-low-text)" : d.planlaEsikte ? "var(--tag-school-text)" : "var(--priority-high-text)" }}>
-                    {d.esikte ? "eşikte ✓" : d.planlaEsikte ? "plan bitince eşikte" : `eşiğe ${soruSayisi(d.esige_kalan)}`}
+                  <span className="ml-auto" style={{ color: "var(--text-secondary)" }}>
+                    {d.gereken != null ? `finalde en az ${d.gereken} doğru · hedef ${d.hedef}` : `hedef ${d.hedef} doğru`}
                   </span>
                 </span>
               </button>
@@ -106,7 +103,7 @@ export function DurumGrafigi({ durumlar, dersAdi, dilimAdi, onDers }: {
                         <span className="flex-1 min-w-0">
                           {k.konu_no ? `${k.konu_no}. ` : ""}{kisaKonu(k.baslik)}
                           <span style={{ color: "var(--text-tertiary)" }}>
-                            {" · "}{HAL[k.hal].ad}{k.planTarihi && ` (${format(parseISO(k.planTarihi), "d MMMM", { locale: tr })})`} · ~{soruSayisi(k.soru)}
+                            {" · "}{HAL[k.hal].ad}{k.planTarihi && ` (${format(parseISO(k.planTarihi), "d MMMM", { locale: tr })})`}
                           </span>
                         </span>
                       </li>
@@ -120,7 +117,7 @@ export function DurumGrafigi({ durumlar, dersAdi, dilimAdi, onDers }: {
         })}
       </ul>
       <p className="text-[10px] mt-2" style={{ color: "var(--text-tertiary)" }}>
-        Çubuktaki her parça bir konu; genişliği sınavda getirdiği tahmini soru kadar. Siyah çizgi 12 doğru.
+        Çubuktaki her parça bir konu. Konulardan eşit soru çıkmıyor; bu yüzden bütün konular planda. Hedef: finalde gereken doğru + 1 güvenlik payı.
       </p>
     </section>
   );

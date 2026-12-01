@@ -67,12 +67,12 @@ describe("haftalık planlayıcı — kurallar (v4)", () => {
     expect(hepsi).not.toContain("A1");
   });
 
-  it("eşikteki ders, eşik altındaki derslerin önüne geçmez", () => {
-    // A eşikte (12+ soru hakim), B ve C değil.
-    const units = [u("A1", "A", 1, 60, 13), u("A2", "A", 2, 60, 7), u("B1", "B", 1, 60, 10), u("B2", "B", 2, 60, 10), u("C1", "C", 1, 60, 10), u("C2", "C", 2, 60, 10)];
-    const ilerleme = new Map<string, UnitProgress>([["A1", { unit_id: "A1", durum: "hakim", gercek_dakika: 0 }]]);
-    const p = haftalikPlanKur(temel(units, { ilerleme, baslangic: "2026-10-05", bitis: "2026-10-06", gunlukDakika: 60 }));
-    expect(p.gunler.map((g) => g.dersler[0].ders_kodu).sort()).toEqual(["B", "C"]);
+  it("notu düşük (hedefi yüksek) ders önce ve daha sık gelir (v5)", () => {
+    const units = ["A", "B"].flatMap((d) => [1, 2, 3, 4].map((n) => u(`${d}${n}`, d, n, 60)));
+    const hedefler = new Map([["A", 11], ["B", 16]]);
+    const p = haftalikPlanKur(temel(units, { hedefler, baslangic: "2026-10-05", bitis: "2026-10-10", gunlukDakika: 60, bosGun: "yok" }));
+    const anaDersler = p.gunler.filter((g) => g.tur === "calisma").map((g) => g.dersler[0].ders_kodu);
+    expect(anaDersler[0]).toBe("B");
   });
 
   it("yük rahatsa pazarlar boş, gerideyse boş gün yok", () => {
@@ -98,34 +98,32 @@ describe("haftalık planlayıcı — kurallar (v4)", () => {
   });
 });
 
-describe("son düzlük (sınava ≤ 14 gün)", () => {
+describe("v5: bütün konular, konu seçimi yok (2 Aralık)", () => {
   const cok = Array.from({ length: 9 }, (_, i) => [1, 2, 3, 4, 5].map((n) => u(`D${i}-${n}`, `D${i}`, n, 30 + n * 5, 4))).flat();
+  const planlanan = (p: ReturnType<typeof haftalikPlanKur>) => new Set(p.gunler.flatMap((g) => g.dersler.filter((d) => d.tur === "konu").flatMap((d) => d.parcalar.map((x) => x.unit_id))));
 
-  it("14 günden uzakta normal plan, bütün konular", () => {
+  it("14 günden uzakta normal plan", () => {
     const p = haftalikPlanKur(temel(cok, { baslangic: "2026-10-26", bitis: "2026-11-01" }));
     expect(p.mod).toBe("normal");
     expect(p.hedef_soru).toBeNull();
     expect(p.birakilan).toHaveLength(0);
   });
 
-  it("iş sığmıyorsa konu seçer, bıraktığını söyler; her ders en az 12 soruya taşınır", () => {
+  it("son düzlükte de hiçbir konu bırakılmaz", () => {
     const p = haftalikPlanKur(temel(cok, { baslangic: "2026-10-31", bitis: "2026-11-15" }));
-    expect(p.mod).toBe("son-duzluk");
-    expect(p.hedef_soru).toBeGreaterThanOrEqual(12);
-    expect(p.birakilan.length).toBeGreaterThan(0);
-    expect(p.uyarilar.join(" ")).toMatch(/bilerek bıraktım/);
-    const planlanan = new Set(p.gunler.flatMap((g) => g.dersler.filter((d) => d.tur === "konu").flatMap((d) => d.parcalar.map((x) => x.unit_id))));
-    for (let i = 0; i < 9; i++) {
-      const soru = [1, 2, 3, 4, 5].filter((n) => planlanan.has(`D${i}-${n}`)).length * 4;
-      expect(soru).toBeGreaterThanOrEqual(12);
-    }
+    expect(p.mod).not.toBe("normal");
+    expect(p.birakilan).toHaveLength(0);
+    expect(p.hedef_soru).toBeNull();
+    const pl = planlanan(p);
+    for (const x of cok) expect(pl.has(x.id)).toBe(true);
+    expect(p.uyarilar.join(" ")).not.toMatch(/bıraktım|geçme çizgisi|12 doğru/);
   });
 
-  it("sıralı olmayan derste kısa konular seçilir, ama sırayla çalışılır", () => {
-    const units = [u("X1", "X", 1, 600, 5), u("X2", "X", 2, 30, 5), u("X3", "X", 3, 30, 5), u("X4", "X", 4, 30, 5), u("X5", "X", 5, 600, 5)];
+  it("konular kendi sırasıyla gelir (kısa konu öne alınmaz)", () => {
+    const units = [u("X1", "X", 1, 600, 5), u("X2", "X", 2, 30, 5), u("X3", "X", 3, 30, 5)];
     const p = haftalikPlanKur(temel(units, { baslangic: "2026-11-05", bitis: "2026-11-09", gunlukDakika: 40 }));
     const sira = p.gunler.flatMap((g) => g.dersler.flatMap((d) => d.tur === "konu" ? d.parcalar.map((x) => x.unit_id) : []));
-    expect(sira).toEqual(["X2", "X3", "X4"]);
+    expect(sira[0]).toBe("X1");
   });
 
   it("Matematik'in sırası bozulmaz", () => {
@@ -136,58 +134,50 @@ describe("son düzlük (sınava ≤ 14 gün)", () => {
   });
 });
 
-describe("kurtarma (12 doğruya yetecek konular da sığmıyor)", () => {
+describe("sıkışma: bütün konular günlere sığmıyor (v5)", () => {
   // 9 ders × 5 uzun konu, 8 gün kala hiç başlanmamış.
   const agir = Array.from({ length: 9 }, (_, i) => [1, 2, 3, 4, 5].map((n) => u(`D${i}-${n}`, `D${i}`, n, 120 + i * 20, 4))).flat();
   const p = haftalikPlanKur(temel(agir, { baslangic: "2026-11-06", bitis: "2026-11-15" }));
 
-  it("kurtarma moduna girer ve söyler", () => {
+  it("sıkışma moduna girer, hiçbir konuyu bırakmaz ve söyler", () => {
     expect(p.mod).toBe("kurtarma");
-    expect(p.hedef_soru).toBe(12);
-    expect(p.uyarilar.join(" ")).toMatch(/kurtarma planı/);
+    expect(p.hedef_soru).toBeNull();
+    expect(p.uyarilar.join(" ")).toMatch(/Hiçbir konuyu bırakmadım/);
+    const pl = new Set(p.gunler.flatMap((g) => g.dersler.filter((d) => d.tur === "konu").flatMap((d) => d.parcalar.map((x) => x.unit_id))));
+    for (const x of agir) expect(pl.has(x.id)).toBe(true);
   });
 
   it("tekrar yalnız sınavdan önceki gün; öncesi çalışma", () => {
     expect(p.gunler.map((g) => g.tur)).toEqual(["calisma", "calisma", "calisma", "calisma", "calisma", "calisma", "calisma", "tekrar", "sinav", "sinav"]);
   });
 
-  it("ana dersler dönüşümlü gelir (9 Kasım); her konu parçası kurtarma işaretli", () => {
-    const anaDersler = new Set(p.gunler.filter((g) => g.tur === "calisma").map((g) => g.dersler[0].ders_kodu));
-    expect(anaDersler.size).toBe(7);
+  it("her konu parçası çıkmış sorularla başlar (kurtarma işaretli)", () => {
     const parcalar = p.gunler.filter((g) => g.tur === "calisma").flatMap((g) => g.dersler.flatMap((d) => d.parcalar));
     expect(parcalar.length).toBeGreaterThan(0);
     expect(parcalar.every((x) => x.kurtarma)).toBe(true);
   });
 
-  it("çalışma günlerine sığmayan dersler tekrar gününe önce girer", () => {
-    const planlanan = new Set(p.gunler.filter((g) => g.tur === "calisma").flatMap((g) => g.dersler.flatMap((d) => d.parcalar.map((x) => x.unit_id))));
-    const ilk = p.gunler.find((g) => g.tur === "tekrar")!.dersler[0].ders_kodu;
-    expect([1, 2, 3, 4, 5].some((n) => !planlanan.has(`${ilk}-${n}`))).toBe(true);
-  });
-
-  it("sınava 4 gün kala (tekrar günlerinden sonra) da kurtarma sürer", () => {
+  it("sınava 4 gün kala (tekrar günlerinden sonra) da sıkışma sürer", () => {
     const gec = haftalikPlanKur(temel(agir, { baslangic: "2026-11-10", bitis: "2026-11-15" }));
     expect(gec.mod).toBe("kurtarma");
     expect(gec.gunler.map((g) => g.tur)).toEqual(["calisma", "calisma", "calisma", "tekrar", "sinav", "sinav"]);
   });
 
-  it("Matematik kurtarmada yalnız ana ders olur, bir günde üç konuya kadar", () => {
+  it("Matematik ana ders olduğu gün üç konuya kadar ilerler", () => {
     const mat = [1, 2, 3, 4].map((n) => u(`AAUF1105-${n}`, "AAUF1105", n, 60, 5));
-    const m = haftalikPlanKur(temel([...agir.filter((x) => ["D0", "D1", "D2"].includes(x.ders_kodu)), ...mat], { baslangic: "2026-11-09", bitis: "2026-11-15" }));
-    const gunleri = m.gunler.filter((g) => g.dersler.some((d) => d.ders_kodu === "AAUF1105"));
-    expect(gunleri.length).toBeGreaterThan(0);
-    for (const g of gunleri) expect(g.dersler[0].ders_kodu).toBe("AAUF1105");
-    expect(gunleri[0].dersler[0].parcalar.map((x) => x.unit_id)).toEqual(["AAUF1105-1", "AAUF1105-2", "AAUF1105-3"]);
+    const m = haftalikPlanKur(temel([...agir.filter((x) => ["D0", "D1", "D2"].includes(x.ders_kodu)), ...mat], { baslangic: "2026-11-09", bitis: "2026-11-15", hedefler: new Map([["AAUF1105", 16]]) }));
+    const ilk = m.gunler.find((g) => g.dersler[0]?.ders_kodu === "AAUF1105")!;
+    expect(ilk.dersler[0].parcalar.map((x) => x.unit_id)).toEqual(["AAUF1105-1", "AAUF1105-2", "AAUF1105-3"]);
   });
 
-  it("iş sığıyorsa kurtarma yok", () => {
+  it("iş sığıyorsa sıkışma yok", () => {
     const hafif = haftalikPlanKur(temel(agir.map((x) => ({ ...x, tahmini_dakika: 10 })), { baslangic: "2026-11-06", bitis: "2026-11-15" }));
     expect(hafif.mod).toBe("son-duzluk");
     expect(hafif.gunler.filter((g) => g.tur === "tekrar")).toHaveLength(4);
   });
 });
 
-describe("kurtarma: ana dersler önce, yabancı dil yalnız soru (9 Kasım)", () => {
+describe("v5: yabancı dil ve kısa dersler de plana girer; oturumlar", () => {
   const k = (id: string, ders: string, no: number, dakika: number, katman: "cekirdek" | "kultur") => ({ ...u(id, ders, no, dakika, 4), katman });
   const units: StudyUnit[] = [
     ...["C1", "C2", "C3"].flatMap((d) => [1, 2, 3, 4, 5].map((n) => k(`${d}-${n}`, d, n, 150, "cekirdek"))),
@@ -201,73 +191,56 @@ describe("kurtarma: ana dersler önce, yabancı dil yalnız soru (9 Kasım)", ()
     ["C1", { tarih: "2026-11-15", oturum: 1 }], ["C2", { tarih: "2026-11-15", oturum: 1 }], ["C3", { tarih: "2026-11-15", oturum: 1 }],
   ]);
   const p = haftalikPlanKur(temel(units, { baslangic: "2026-11-09", bitis: "2026-11-15", oturumlar }));
-  const calisma = p.gunler.filter((g) => g.tur === "calisma");
+  const gun = (t: string) => p.gunler.find((g) => g.tarih === t)!;
 
-  it("günün ana dersi çekirdek; kısa dersten günde en fazla bir konu", () => {
+  it("bütün dersler ve bütün konular planda", () => {
     expect(p.mod).toBe("kurtarma");
-    for (const g of calisma) {
-      expect(g.dersler[0].ders_kodu).toMatch(/^C/);
-      for (const d of g.dersler.filter((x) => x.ders_kodu.startsWith("K"))) expect(d.parcalar).toHaveLength(1);
+    const pl = new Set(p.gunler.flatMap((g) => g.dersler.filter((d) => d.tur === "konu").flatMap((d) => d.parcalar.map((x) => x.unit_id))));
+    for (const x of units) expect(pl.has(x.id)).toBe(true);
+  });
+
+  it("her ders, konuları sınavından önce biter", () => {
+    for (const g of p.gunler) for (const d of g.dersler.filter((x) => x.tur === "konu")) {
+      expect(g.tarih < oturumlar.get(d.ders_kodu)!.tarih).toBe(true);
     }
   });
 
-  it("yabancı dil plana hiç girmez", () => {
-    expect(p.gunler.flatMap((g) => g.dersler.map((d) => d.ders_kodu))).not.toContain("AYDİ111");
-  });
-
-  it("İnkılap ve Türk Dili konu günü almaz, yalnız sınavdan önceki tekrarda gelir (10 Kasım)", () => {
-    const konuDersleri = calisma.flatMap((g) => g.dersler.map((d) => d.ders_kodu));
-    expect(konuDersleri).not.toContain("ATDİ107");
-    expect(konuDersleri).not.toContain("AATA107");
-    const onceki = p.gunler.find((g) => g.tarih === "2026-11-13")!.dersler.map((d) => d.ders_kodu);
-    expect(onceki).toEqual(expect.arrayContaining(["ATDİ107", "AATA107"]));
-  });
-
-  it("sınavdan önceki gün o sabahın bütün dersleri; ilk sınav günü öğleden sonra ertesi günün dersleri", () => {
-    const gun = (t: string) => p.gunler.find((g) => g.tarih === t)!;
+  it("sınavdan önceki gün o sabahın bütün dersleri tekrar; ilk sınav günü öğleden sonra ertesi günün dersleri", () => {
     expect(gun("2026-11-13").tur).toBe("tekrar");
-    expect(gun("2026-11-13").dersler.map((d) => d.ders_kodu).sort()).toEqual(["AATA107", "ATDİ107", "K1", "K2"]);
+    expect(gun("2026-11-13").dersler.filter((d) => d.tur === "tekrar").map((d) => d.ders_kodu).sort()).toEqual(["AATA107", "ATDİ107", "AYDİ111", "K1", "K2"]);
     expect(gun("2026-11-14").tur).toBe("sinav");
     expect(gun("2026-11-14").dersler.filter((d) => d.tur === "tekrar").map((d) => d.ders_kodu)).toEqual(["C1", "C2", "C3"]);
     expect(gun("2026-11-15").dersler).toHaveLength(0);
   });
-
-  it("sığmayan ana ders konusu ilk sınav günü öğleden sonraya; bir güne en fazla bir günlük ek (11 Kasım)", () => {
-    const sinav = p.gunler.find((g) => g.tarih === "2026-11-14")!;
-    const konu = sinav.dersler.filter((d) => d.tur === "konu");
-    // Konular 150'şer: tavan bir konuya izin verir; yeni konu tekrardan önce.
-    expect(konu).toHaveLength(1);
-    expect(konu[0].ders_kodu).toMatch(/^C/);
-    expect(sinav.dersler[0].tur).toBe("konu");
-    expect(p.uyarilar.join(" ")).toMatch(/ekledim/);
-  });
 });
 
-describe("kurtarma: sığmayan ana ders konuları sınavından önceki son güne (11 Kasım)", () => {
-  const k = (id: string, ders: string, no: number, dakika: number, katman: "cekirdek" | "kultur") => ({ ...u(id, ders, no, dakika, 4), katman });
-  // İki ana ders, 5'er konu × 4 soru; eşik için üçer konu gerekiyor.
-  const units: StudyUnit[] = ["C1", "C2"].flatMap((d) => [1, 2, 3, 4, 5].map((n) => k(`${d}-${n}`, d, n, 60, "cekirdek")));
-  const oturumlar = new Map([["C1", { tarih: "2026-11-14", oturum: 1 }], ["C2", { tarih: "2026-11-15", oturum: 1 }]]);
-  const p = haftalikPlanKur(temel(units, { baslangic: "2026-11-11", bitis: "2026-11-15", oturumlar }));
-  const gun = (t: string) => p.gunler.find((g) => g.tarih === t)!;
-  const konular = (kod: string) => p.gunler.flatMap((g) => g.dersler.filter((d) => d.ders_kodu === kod && d.tur === "konu").flatMap((d) => d.parcalar.map((x) => x.unit_id)));
+describe("v5: ön tekrar (finalde)", () => {
+  const f = (id: string, ders: string, no: number, dilim: "vize" | "final"): StudyUnit => ({ ...u(id, ders, no, 60), dilim });
+  const units = [
+    f("ybs:unit:AAUF1105:k2", "AAUF1105", 2, "vize"),
+    f("ybs:unit:AAUF1105:k5", "AAUF1105", 5, "final"), f("ybs:unit:AAUF1105:k6", "AAUF1105", 6, "final"),
+    f("ybs:unit:AAUF1103:k6", "AAUF1103", 6, "final"),
+  ];
+  const final = (ilerleme = bos) => haftalikPlanKur({ units, ilerleme, sinavTarihi: "2027-01-09", dilim: "final", baslangic: "2026-12-02", bitis: "2026-12-08", gunlukDakika: 60, bosGun: "yok" });
+  const mat = (p: ReturnType<typeof haftalikPlanKur>) => p.gunler.flatMap((g) => g.dersler.filter((d) => d.ders_kodu === "AAUF1105").flatMap((d) => d.parcalar));
 
-  it("kurtarma; iki çalışma günü", () => {
-    expect(p.mod).toBe("kurtarma");
-    expect(p.gunler.filter((g) => g.tur === "calisma").map((g) => g.tarih)).toEqual(["2026-11-11", "2026-11-12"]);
+  it("Matematik'in ilk konusundan önce trigonometri/logaritma ön tekrarı gelir", () => {
+    const m = mat(final());
+    expect(m[0]).toMatchObject({ unit_id: "ybs:unit:AAUF1105:k2", on_tekrar: true });
+    expect(m[0].baslik).toMatch(/Ön tekrar/);
+    expect(m[1].unit_id).toBe("ybs:unit:AAUF1105:k5");
   });
 
-  it("her ana ders eşiğe yetecek üç konuyu da alır", () => {
-    expect(konular("C1").sort()).toEqual(["C1-1", "C1-2", "C1-3"]);
-    expect(konular("C2").sort()).toEqual(["C2-1", "C2-2", "C2-3"]);
+  it("ön tekrar bitince bir daha gelmez; vize konusunun hakim olması yetmez", () => {
+    const hakim = new Map<string, UnitProgress>([["ybs:unit:AAUF1105:k2", { unit_id: "ybs:unit:AAUF1105:k2", durum: "hakim", gercek_dakika: 0, adimlar: { hakim: "2026-11-10T00:00:00Z" } }]]);
+    expect(mat(final(hakim))[0].on_tekrar).toBe(true);
+    const bitti = new Map<string, UnitProgress>([["ybs:unit:AAUF1105:k2", { unit_id: "ybs:unit:AAUF1105:k2", durum: "hakim", gercek_dakika: 0, adimlar: { hakim: "x", ontekrar: "2026-12-02T10:00:00Z" } as never }]]);
+    expect(mat(final(bitti)).some((x) => x.on_tekrar)).toBe(false);
   });
 
-  it("cumartesi sınavlı dersin eksiği son çalışma gününe, pazar sınavlınınki cumartesi öğleden sonraya", () => {
-    expect(gun("2026-11-12").dersler.find((d) => d.ders_kodu === "C1")!.parcalar.map((x) => x.unit_id)).toContain("C1-3");
-    const cmt = gun("2026-11-14");
-    expect(cmt.tur).toBe("sinav");
-    expect(cmt.dersler.map((d) => [d.ders_kodu, d.tur])).toEqual([["C2", "konu"], ["C2", "tekrar"]]);
-    expect(cmt.dersler[0].parcalar.map((x) => x.unit_id)).toEqual(["C2-3"]);
+  it("vizede ön tekrar yok", () => {
+    const p = haftalikPlanKur({ units, ilerleme: bos, sinavTarihi: "2026-11-14", dilim: "vize", baslangic: "2026-11-02", bitis: "2026-11-03", gunlukDakika: 60 });
+    expect(p.gunler.flatMap((g) => g.dersler.flatMap((d) => d.parcalar)).some((x) => x.on_tekrar)).toBe(false);
   });
 });
 
@@ -321,9 +294,10 @@ describe("sınav haftası ve oturumlar (Faz H)", () => {
   });
 
   it("hafta ortasında yeniden planlansa da tekrar günleri aynı dersleri alır", () => {
+    const tekrarlar = (gunler: ReturnType<typeof haftasi>["gunler"]) => gunler.map((g) => g.dersler.filter((d) => d.tur === "tekrar").map((d) => d.ders_kodu));
     const tam = haftasi().gunler.filter((g) => g.tarih >= "2026-11-12");
     const yarim = haftasi({ baslangic: "2026-11-12" }).gunler;
-    expect(yarim.map((g) => g.dersler.map((d) => d.ders_kodu))).toEqual(tam.map((g) => g.dersler.map((d) => d.ders_kodu)));
+    expect(tekrarlar(yarim)).toEqual(tekrarlar(tam));
   });
 });
 

@@ -1,19 +1,20 @@
 "use client";
 
-// Sınav taktikleri (Plan v4, 26 Ekim). Okul sekmesinde ve son düzlükte
-// görünür. Yalnız kesin bilinen şeyler: sınav 20 soru / 30 dk, geçmek için
-// 12 doğru. Yanlışın doğruyu götürüp götürmediği resmî kaynaktan
-// doğrulanmadığı için kural olarak yazılmıyor, kontrol etmesi söyleniyor.
+// Sınav taktikleri (Plan v4, 26 Ekim; v5 2 Aralık). Okul sekmesinde ve son
+// düzlükte görünür. Yalnız kesin bilinen şeyler: sınav 20 soru / 30 dk, her
+// doğru 5 puan. v5: yanlış doğruyu götürmüyor — 14-15 Kasım vizesinin optik
+// formları ve cevap anahtarıyla doğrulandı (9 dersin 8'inde not = 5 × doğru).
+// "Hedef 12, konu seç" taktiği kaldırıldı: konulardan eşit soru çıkmıyor.
 
 import { Target } from "lucide-react";
 
 const TAKTIKLER: { baslik: string; metin: string }[] = [
+  { baslik: "Hiçbir soruyu boş bırakma", metin: "Yanlış doğruyu götürmüyor (vize kağıtlarınla doğrulandı). Vizede 15 soru boş kaldı; Türk Dili'nde 7. Bilmediğini de işaretle: beş şıktan biri bile ortalama her beş soruda bir doğru demek." },
+  { baslik: "Bütün konular", metin: "Konulardan eşit soru çıkmıyor: vizede bir konudan 1, başka bir konudan 10 soru geldi. Hangi konunun çok soru getireceği bilinmez; plan bu yüzden her konuyu koyuyor." },
   { baslik: "Önce çıkmış sorular", metin: "Aynı kalıplar tekrar gelir. Konuyu okumadan önce sorularına bak: neyin önemli olduğunu gösterir, okurken onu ararsın." },
   { baslik: "Kazanım cümlesi = soru kökü", metin: "\"…açıklayabilecek\", \"…sayabilecek\" diye biten her kazanımı bir soru gibi oku ve cevabını kendine söyle." },
-  { baslik: "Kısa derslerden garanti al", metin: "Türk Dili, Atatürk ve İngilizce az emekle 12'yi geçer. Önce bunları sağlama al, zor derslere zaman kalır." },
-  { baslik: "Hedef 12, mükemmel değil", metin: "Her konuyu bitirmek zorunda değilsin. Plan her dersi geçme çizgisine taşıyacak konuları seçiyor; bırakılanlara takılma." },
-  { baslik: "Sınavda iki tur", metin: "20 soru, 30 dakika: soru başına bir buçuk dakika. İlk turda bildiklerini işaretle, takıldığında geç; ikinci turda kalanlara dön." },
-  { baslik: "Şık ele", metin: "İki şıkka indirdiğin soruda tahmin çoğu zaman tutar. Yanlışın doğruyu götürüp götürmediğini giriş belgesinden kontrol et; götürmüyorsa hiçbir soruyu boş bırakma." },
+  { baslik: "Sınavda iki tur", metin: "20 soru, 30 dakika: soru başına bir buçuk dakika. İlk turda bildiklerini işaretle, takıldığında geç; ikinci turda kalanlara dön, son dakikada boşları doldur." },
+  { baslik: "Şık ele", metin: "İki şıkka indirdiğin soruda tahmin çoğu zaman tutar." },
   { baslik: "Son 4 gün yeni konu yok", metin: "Tekrar, çıkmış soru ve ezber kartı. Yeni konu açmak bildiğini de bulandırır." },
   { baslik: "Sınav günü", metin: "Kimlik ve giriş belgesi yanında olsun. Konya'ya erken çık; oturum aralarında sıradaki dersin özetine son kez bak." },
 ];

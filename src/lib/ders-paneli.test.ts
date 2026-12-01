@@ -39,23 +39,31 @@ describe("ders özetleri", () => {
   const ozet = dersOzetleri({
     kodlar: ["TD", "MAT"], units, ilerleme, adimHaritasi,
     haftaSatirlari: [satir("MAT", ["m1"]), satir("MAT", ["m2"]), satir("TD", ["t4"])],
+    vizeNotlari: new Map([["MAT", 55], ["TD", 45]]),
   });
 
-  it("eşiğe en uzak ders üstte", () => {
+  it("en az bitmiş ders üstte (v5: eşik yok)", () => {
     expect(ozet.map((o) => o.kod)).toEqual(["MAT", "TD"]);
   });
 
-  it("eşik hesabı plan motoruyla aynı: 3 konu hakim = 12 soru = eşikte", () => {
+  it("ilerleme konu sayısıyla; hedef nottan (gereken + 1)", () => {
     const td = ozet.find((o) => o.kod === "TD")!;
-    expect(td).toMatchObject({ kapsanan: 12, toplam: 20, esikte: true, esige_kalan: 0, yuzde: 60, esikYeri: 60 });
+    expect(td).toMatchObject({ toplam_konu: 5, biten_konu: 3, kalan_konu: 2, yuzde: 60, gereken: 14, hedef: 15 });
+    expect(td).not.toHaveProperty("esikte");
+  });
+
+  it("not yoksa gereken yok, hedef varsayılan", () => {
+    const [x] = dersOzetleri({ kodlar: ["TD"], units, ilerleme, adimHaritasi, haftaSatirlari: [] });
+    expect(x.gereken).toBeNull();
+    expect(x.hedef).toBe(13);
   });
 
   it("vize ve final konuları ayrı, kitap sırasıyla", () => {
     const mat = ozet.find((o) => o.kod === "MAT")!;
     expect(mat.konular.vize.map((u) => u.id)).toEqual(["m1", "m2", "m3", "m4", "m5"]);
     expect(mat.konular.final.map((u) => u.id)).toEqual(["m6"]);
-    // m1 okundu: konu öğrenilmiş sayılır (11 Kasım) → 4 soru.
-    expect(mat.kapsanan).toBe(4);
+    // m1 okundu: konu öğrenilmiş sayılır (11 Kasım).
+    expect(mat.biten_konu).toBe(1);
   });
 
   it("bu hafta planlanan konular ve biteni", () => {
@@ -95,11 +103,10 @@ describe("durum tablosu (11 Kasım)", () => {
     expect(d.konular.find((k) => k.id === "m2")?.planTarihi).toBe("2026-11-12");
   });
 
-  it("eşik çizgisi ve plan bitince eşikte olur mu", () => {
-    expect(d.toplam).toBe(20);
-    expect(d.esikYeri).toBe(60);
-    expect(d.planlaEsikte).toBe(false); // bitti + planda = 8 soru
-    const tam = durumTablosu({ kodlar: ["MAT"], units, ilerleme, adimHaritasi, planTarihleri: new Map([["m2", "2026-11-12"], ["m3", "2026-11-12"]]), dilim: "vize" })[0];
-    expect(tam.planlaEsikte).toBe(true); // 12 soru
+  it("konu sayısı ve nottan hedef; soru değeri ve eşik yok (v5)", () => {
+    expect(d.toplam_konu).toBe(5);
+    const notlu = durumTablosu({ kodlar: ["MAT"], units, ilerleme, adimHaritasi, planTarihleri: new Map(), dilim: "vize", vizeNotlari: new Map([["MAT", 55]]) })[0];
+    expect(notlu).toMatchObject({ gereken: 13, hedef: 14 });
+    expect(notlu.konular[0]).not.toHaveProperty("soru");
   });
 });

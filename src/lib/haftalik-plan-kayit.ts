@@ -9,6 +9,7 @@
 import { addDays, format, parseISO } from "date-fns";
 import { supabase } from "./supabase";
 import { fetchSchoolData, type SchoolCourse, type SchoolData } from "./school-data";
+import { hedefHaritasi } from "./final-hedef";
 import { haftaAnahtari, haftalikPlanKur, hedefAralik, PLAN_SURUM_ANI, yenidenKurulmali, type HaftalikPlan, type PlanDersi, type PlanGunu, type YenidenKurNedeni } from "./haftalik-plan";
 import { ADIMLAR, mevcutAdimHaritasi } from "./ilerleme";
 import type { UnitProgress } from "./study-plan";
@@ -177,6 +178,8 @@ export function planiHesapla(data: SchoolData, events: CalendarEvent[], simdi: D
   const plan = haftalikPlanKur({
     units: data.units, ilerleme, sinavTarihi: sinav.tarih, dilim: sinav.dilim, oturumlar,
     baslangic: hedef.baslangic, bitis: hedef.bitis,
+    // v5: derslerin sırası nottan (vizesi düşük ders önce).
+    hedefler: hedefHaritasi((data.grades ?? []).map((n) => ({ ders_kodu: n.ders_kodu, vize: n.vize }))),
   });
   return { hafta: hedef.hafta, baslangic: hedef.baslangic, bitis: hedef.bitis, plan };
 }

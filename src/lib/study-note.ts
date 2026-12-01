@@ -64,7 +64,7 @@ export function buildUnitNoteBlocks(
 
   const kunye = [unit.ders_kodu];
   if (unit.dilim) kunye.push(unit.dilim === "vize" ? "Vize kapsamı" : "Final kapsamı");
-  if (unit.soru_degeri) kunye.push(`${unit.soru_degeri} soru`);
+  // v5 (2 Aralık): konuya soru sayısı biçilmez — konulardan eşit soru çıkmıyor.
   if (unit.tahmini_dakika) kunye.push(`~${unit.tahmini_dakika} dk`);
   bloklar.push(blok("paragraph", [metin(kunye.join(" · "), { italic: true })]));
 
