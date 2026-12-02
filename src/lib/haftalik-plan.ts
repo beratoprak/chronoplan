@@ -563,9 +563,9 @@ export function haftaAnahtari(tarih: string): string {
  *
  * Gönderim anına yakın bir an ver, ileri bir an verme: o ana kadar plan her
  * açılışta yeniden kurulur ve gün içinde işaretlenen ilerleme bugünün konularını
- * kaydırır (11 Kasım'da 15 saat ileri verilmişti). 2 Aralık: v5 — bütün konular, sıra nottan, ön tekrar.
+ * kaydırır (11 Kasım'da 15 saat ileri verilmişti). 2 Aralık: v5 — bütün konular, sıra nottan, ön tekrar. 2 Aralık (öğleden sonra): final bütün dönem, sayfa+hız, İngilizce yalnız son gün.
  */
-export const PLAN_SURUM_ANI = "2026-12-01T22:49:00Z";
+export const PLAN_SURUM_ANI = "2026-12-02T14:58:00Z";
 
 export type YenidenKurNedeni = "yeni-hafta" | "son-duzluk" | "gunluk" | "geri-donus";
 
