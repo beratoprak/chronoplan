@@ -69,3 +69,60 @@ export const ON_TEKRAR_ADIMI = "ontekrar";
 export function onTekrarBitti(kayit?: { adimlar?: Record<string, string | null | undefined> | null } | null): boolean {
   return Boolean(kayit?.adimlar?.[ON_TEKRAR_ADIMI]);
 }
+
+// ── Final kapsamı (ANKUZEF e-postası, 2 Aralık 2026) ─────────────────
+// "Ara sınav dahil tüm dönem konularından sorumlusunuz." Vize dönemindeyken
+// yalnız vize konuları, final döneminde bütün konular.
+
+export function kapsamda(u: { dilim: "vize" | "final" | null }, dilim: "vize" | "final"): boolean {
+  return dilim === "final" ? u.dilim === "vize" || u.dilim === "final" : u.dilim === "vize";
+}
+
+/**
+ * Finalde, vizeden önce bitmiş vize konusu kısa tekrar olarak gelir (Bera, 2
+ * Aralık): çıkmış sorular ve vizede yanlış yapılan sorular. Konunun normal
+ * büyüklüğünün bu oranı kadar yer tutar.
+ */
+export const KISA_TEKRAR_ORANI = 0.3;
+
+// ── Konu büyüklüğü: sayfa + Bera'nın hızı (v19, karar A) ────────────────
+// Bera: "hangi konuya kaç saat ayrılacağını nereden biliyorsun?" Büyüklük
+// artık tahmin değil, konunun okunacak metninin sayfa sayısı (YBS `npm run
+// sayfa`). Dakikaya çeviren çarpan yalnız planlayıcının iç ölçüsü; öğrenciye
+// saat gösterilmez. Sayfası bulunamayan konu dersin ortalamasını alır; dersin
+// hiç sayfası yoksa eski tahmin kalır. Ders hız çarpanı (ybs_ders_hiz)
+// beyin sohbetinde "bu ders uzun/kısa sürüyor" denince değişir.
+
+/** İç ölçü: bir sayfa kaç plan dakikası. Yalnız günleri dengelemek için. */
+export const DK_SAYFA = 3;
+export const HIZ_ALT = 0.5;
+export const HIZ_UST = 2;
+/** Bir "uzun/kısa geldi" bildirimi çarpanı bu kadar değiştirir. */
+export const HIZ_ADIMI = 1.25;
+
+export function hizSinirla(x: number): number {
+  return Math.min(HIZ_UST, Math.max(HIZ_ALT, Number(x.toFixed(3))));
+}
+
+export function boyutla<T extends { ders_kodu: string; tahmini_dakika: number; sayfa?: number | null; tip?: string }>(
+  units: T[], hizlar: Map<string, number> = new Map(),
+): T[] {
+  const ortalama = new Map<string, number>();
+  const toplam = new Map<string, { s: number; n: number }>();
+  for (const u of units) {
+    if (u.tip && u.tip !== "konu") continue;
+    if (u.sayfa && u.sayfa > 0) {
+      const t = toplam.get(u.ders_kodu) ?? { s: 0, n: 0 };
+      t.s += u.sayfa; t.n += 1;
+      toplam.set(u.ders_kodu, t);
+    }
+  }
+  for (const [k, t] of Array.from(toplam.entries())) ortalama.set(k, t.s / t.n);
+  return units.map((u) => {
+    if (u.tip && u.tip !== "konu") return u;
+    const hiz = hizlar.get(u.ders_kodu) ?? 1;
+    const sayfa = u.sayfa && u.sayfa > 0 ? u.sayfa : ortalama.get(u.ders_kodu);
+    const dakika = sayfa != null ? sayfa * DK_SAYFA : u.tahmini_dakika;
+    return { ...u, tahmini_dakika: Math.max(10, Math.round(dakika * hiz)) };
+  });
+}

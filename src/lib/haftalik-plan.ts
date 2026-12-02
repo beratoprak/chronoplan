@@ -22,9 +22,11 @@
 //    sığmıyorsa konu atılmaz. Tekrar yalnız sınavdan önceki güne iner, her
 //    konuya çıkmış sorulardan başlanır ve sığmayan konular dersin sınavından
 //    önceki son çalışma günlerine eklenir (hedefi yüksek ders önce).
-// 9. Ön tekrar (v5): finalde, vizede eksik kalan temel kısımlar (Matematik:
-//    trigonometri/logaritma/üstel; İktisat: arz-talep, esneklik) dersin ilk
-//    konusundan önce gelir.
+// 9. Final ara sınav dahil BÜTÜN dönemi kapsar (ANKUZEF e-postası, 2 Aralık).
+//    Finalde vize konuları da plandadır; vizeden önce bitmiş vize konusu "kısa
+//    tekrar" olarak (Bera, 2 Aralık) kitap sırasındaki yerinde gelir.
+//    Matematik'in Fonksiyonlar tekrarı trigonometri/logaritma/üstel odaklıdır.
+//    Konu büyüklüğü sayfa + Bera'nın hızı (`final-hedef.ts` `boyutla`, çağıran uygular).
 //    Oturumlar biliniyorsa sınavdan önceki gün o günün bütün dersleri tekrar
 //    edilir, ilk sınav gününün öğleden sonrası ertesi günün dersleri.
 //
@@ -33,7 +35,7 @@
 import { addDays, differenceInCalendarDays, format, parseISO } from "date-fns";
 import { type StudyUnit, type UnitProgress } from "./study-plan";
 import { ADIMLAR, ilerlemeKatsayisi } from "./ilerleme";
-import { ON_TEKRARLAR, onTekrarBitti, VARSAYILAN_HEDEF } from "./final-hedef";
+import { kapsamda, KISA_TEKRAR_ORANI, ON_TEKRARLAR, onTekrarBitti, VARSAYILAN_HEDEF } from "./final-hedef";
 
 /** Sınava bu kadar gün kala son düzlük planı kurulur. */
 export const SON_DUZLUK_GUNU = 14;
@@ -158,19 +160,19 @@ const tarihStr = (d: Date) => format(d, "yyyy-MM-dd");
 const KIRINTI = 15;
 
 /**
- * Her dersin konu kuyruğu: başlanmış konu önce, sonra konu sırası. Finalde
- * ön tekrarlar (bitmediyse) dersin en başına konur.
+ * Her dersin konu kuyruğu: başlanmış konu önce, sonra kitap sırası. Kısa
+ * tekrarlar (finalde, bitmiş vize konuları) kitap sırasındaki yerlerinde.
  */
 function dersHalleri(
   units: StudyUnit[], ilerleme: Map<string, UnitProgress>,
   { zorluk, onTekrarlar = [] }: { zorluk?: Map<string, number>; onTekrarlar?: Kuyruk[] } = {},
 ): DersHali[] {
   const kuyruklar = new Map<string, Kuyruk[]>();
-  for (const q of onTekrarlar) kuyruklar.set(q.unit.ders_kodu, [...(kuyruklar.get(q.unit.ders_kodu) ?? []), q]);
   const sirali = [...units]
     .filter((u) => u.tip === "konu")
     .sort((a, b) => a.ders_kodu.localeCompare(b.ders_kodu) || (a.konu_no ?? 0) - (b.konu_no ?? 0));
   const konular = new Map<string, Kuyruk[]>();
+  for (const q of onTekrarlar) konular.set(q.unit.ders_kodu, [...(konular.get(q.unit.ders_kodu) ?? []), q]);
   for (const u of sirali) {
     const kayit = ilerleme.get(u.id);
     const k = ilerlemeKatsayisi(kayit, kayit?.mevcut ?? ADIMLAR);
@@ -189,13 +191,22 @@ function dersHalleri(
   });
 }
 
-/** Finalde bitmemiş ön tekrarlar, kuyruk elemanı olarak. */
-function onTekrarKuyrugu(tumUnits: StudyUnit[], ilerleme: Map<string, UnitProgress>): Kuyruk[] {
+/**
+ * Finalde kısa tekrarlar: vizeden önce bitmiş (ve tekrarı henüz yapılmamış)
+ * her vize konusu. Bitmemiş vize konusu tam konu olarak zaten kuyrukta.
+ * Matematik Fonksiyonlar ve İktisat konularının özel başlığı `ON_TEKRARLAR`'da.
+ */
+function kisaTekrarKuyrugu(units: StudyUnit[], ilerleme: Map<string, UnitProgress>): Kuyruk[] {
   const l: Kuyruk[] = [];
-  for (const o of ON_TEKRARLAR) {
-    const vize = tumUnits.find((u) => u.id === o.unit_id);
-    if (!vize || onTekrarBitti(ilerleme.get(o.unit_id) as { adimlar?: Record<string, string | null> | null } | undefined)) continue;
-    l.push({ unit: { ...vize, baslik: o.baslik, tahmini_dakika: o.dakika }, kalan: o.dakika, baslangic: o.dakika, basladi: false, onTekrar: true });
+  for (const u of units) {
+    if (u.tip !== "konu" || u.dilim !== "vize") continue;
+    const kayit = ilerleme.get(u.id);
+    if (ilerlemeKatsayisi(kayit, kayit?.mevcut ?? ADIMLAR) < 1) continue;
+    if (onTekrarBitti(kayit as { adimlar?: Record<string, string | null> | null } | undefined)) continue;
+    const ozel = ON_TEKRARLAR.find((o) => o.unit_id === u.id);
+    const dakika = Math.max(10, ozel?.dakika ?? Math.round(u.tahmini_dakika * KISA_TEKRAR_ORANI));
+    const baslik = ozel?.baslik ?? `Kısa tekrar: ${u.baslik.replace(/^\s*\d+\s*[-.]\s*/, "")}`;
+    l.push({ unit: { ...u, baslik }, kalan: dakika, baslangic: dakika, basladi: false, onTekrar: true });
   }
   return l;
 }
@@ -316,7 +327,8 @@ export function haftalikPlanKur(g: PlanGirdisi): HaftalikPlan {
   const sinavGunSayisi = g.sinavGunSayisi ?? 2;
   const hedefler = g.hedefler ?? new Map<string, number>();
 
-  const units = g.units.filter((u) => u.dilim === g.dilim);
+  // Final ara sınav dahil bütün dönemi kapsar (ANKUZEF, 2 Aralık).
+  const units = g.units.filter((u) => kapsamda(u, g.dilim));
   const sinav = parseISO(g.sinavTarihi);
   const ilk = parseISO(g.baslangic);
   const son = parseISO(g.bitis);
@@ -331,8 +343,8 @@ export function haftalikPlanKur(g: PlanGirdisi): HaftalikPlan {
   };
   let W = calismaGunleri(tekrarGunu).length;
 
-  // v5: sınavın bütün konuları (ve finalde ön tekrarlar). Konu seçilmez.
-  const onTekrarlar = g.dilim === "final" ? onTekrarKuyrugu(g.units, g.ilerleme) : [];
+  // v5: sınavın bütün konuları (finalde bitmiş vize konuları kısa tekrar). Konu seçilmez.
+  const onTekrarlar = g.dilim === "final" ? kisaTekrarKuyrugu(units, g.ilerleme) : [];
   const dersler = dersHalleri(units, g.ilerleme, { zorluk: g.zorluk, onTekrarlar });
   const tamamiIcin = dersler.reduce((n, d) => n + d.toplamKalan, 0);
   // Sıkışma: son düzlükte bütün iş günlere sığmıyor (tekrar günü dışarıdan sabitlenmediyse).

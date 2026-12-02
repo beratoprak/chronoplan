@@ -7,7 +7,7 @@
 import type { PlanSatiri } from "./haftalik-plan-kayit";
 import { ADIMLAR, ilerlemeKatsayisi, isaretliAdimlar, type Adim } from "./ilerleme";
 import { type StudyUnit, type UnitProgress } from "./study-plan";
-import { gerekenDogru, hedefDogru } from "./final-hedef";
+import { gerekenDogru, hedefDogru, kapsamda } from "./final-hedef";
 
 export interface DersOzeti {
   kod: string;
@@ -70,7 +70,8 @@ export function dersOzetleri(args: {
   const konular = units.filter((u) => u.tip === "konu");
   const ozetler = kodlar.map((kod): DersOzeti => {
     const dersinKonulari = konular.filter((u) => u.ders_kodu === kod).sort(konuSirasi);
-    const kapsam = dersinKonulari.filter((u) => u.dilim === dilim);
+    // Final ara sınav dahil bütün dönemi kapsar (ANKUZEF, 2 Aralık).
+    const kapsam = dersinKonulari.filter((u) => kapsamda(u, dilim));
     const buHafta = Array.from(new Set(haftaSatirlari
       .filter((s) => s.ders_kodu === kod && s.tur === "konu")
       .flatMap((s) => s.parcalar.filter((p) => !p.on_tekrar).map((p) => p.unit_id))));
@@ -151,7 +152,7 @@ export function durumTablosu(args: {
   const { kodlar, units, adimHaritasi, planTarihleri, dilim } = args;
   const ilerleme = new Map<string, UnitProgress>();
   for (const [id, k] of Array.from(args.ilerleme.entries())) ilerleme.set(id, { ...k, mevcut: adimHaritasi.get(id) ?? ADIMLAR });
-  const kapsam = units.filter((u) => u.tip === "konu" && u.dilim === dilim);
+  const kapsam = units.filter((u) => u.tip === "konu" && kapsamda(u, dilim));
 
   return kodlar.filter((kod) => kapsam.some((u) => u.ders_kodu === kod)).map((kod) => {
     const konular = kapsam.filter((u) => u.ders_kodu === kod).map((u): DurumKonusu => {

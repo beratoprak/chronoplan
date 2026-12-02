@@ -16,3 +16,29 @@ describe("final hedefi (v5, 2 Aralık)", () => {
     expect(hedefHaritasi([{ ders_kodu: "AAUF1101", vize: 40 }]).get("AAUF1101")).toBe(16);
   });
 });
+
+import { boyutla, hizSinirla, kapsamda } from "./final-hedef";
+
+describe("final kapsamı ve sayfa+hız ölçüsü (2 Aralık)", () => {
+  it("finalde vize konuları da kapsamda; vizede final konuları değil", () => {
+    expect(kapsamda({ dilim: "vize" }, "final")).toBe(true);
+    expect(kapsamda({ dilim: "final" }, "final")).toBe(true);
+    expect(kapsamda({ dilim: "final" }, "vize")).toBe(false);
+    expect(kapsamda({ dilim: null }, "final")).toBe(false);
+  });
+  it("büyüklük sayfadan; sayfası olmayan dersin ortalamasını alır; hız çarpar", () => {
+    const u = [
+      { ders_kodu: "A", tahmini_dakika: 99, sayfa: 20, tip: "konu" },
+      { ders_kodu: "A", tahmini_dakika: 99, sayfa: 40, tip: "konu" },
+      { ders_kodu: "A", tahmini_dakika: 99, sayfa: null, tip: "konu" },
+      { ders_kodu: "B", tahmini_dakika: 50, sayfa: null, tip: "konu" },
+    ];
+    expect(boyutla(u).map((x) => x.tahmini_dakika)).toEqual([60, 120, 90, 50]);
+    expect(boyutla(u, new Map([["A", 1.5]])).map((x) => x.tahmini_dakika)).toEqual([90, 180, 135, 50]);
+  });
+  it("hız 0,5 ile 2 arasında kalır", () => {
+    expect(hizSinirla(3)).toBe(2);
+    expect(hizSinirla(0.1)).toBe(0.5);
+    expect(hizSinirla(1.25)).toBe(1.25);
+  });
+});

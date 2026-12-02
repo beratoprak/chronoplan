@@ -102,7 +102,7 @@ function DersSayfasiIcerik({ kod }: { kod: string }) {
 
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 lg:gap-4">
                 <Kutucuk baslik={`${dilimAd} konuları`} deger={`${ozet.biten_konu}/${ozet.toplam_konu} bitti`} alt={`%${ozet.yuzde} · hepsi planda`} iyi={ozet.toplam_konu > 0 && ozet.biten_konu === ozet.toplam_konu} />
-                <Kutucuk baslik={dilim === "final" ? "Finale kalan" : "Vizeye kalan"} deger={ozet.kalan_konu ? `${ozet.kalan_konu} konu` : "yok"} alt={`${ozet.toplam_konu} ${dilimAd.toLocaleLowerCase("tr-TR")} konusu`} />
+                <Kutucuk baslik={dilim === "final" ? "Finale kalan" : "Vizeye kalan"} deger={ozet.kalan_konu ? `${ozet.kalan_konu} konu` : "yok"} alt={dilim === "final" ? `${ozet.toplam_konu} konu, vize konuları dahil` : `${ozet.toplam_konu} vize konusu`} />
                 <Kutucuk
                   baslik="Bu hafta"
                   deger={ozet.buHafta.length ? `${ozet.buHafta.length} konu` : "planda yok"}
@@ -118,7 +118,7 @@ function DersSayfasiIcerik({ kod }: { kod: string }) {
               <div className="rounded-2xl p-4 sm:p-5 lg:p-10" style={{ background: "var(--surface-raised)", border: "0.5px solid var(--border-default)" }}>
                 <KonuListesi
                   baslik={`Vize konuları (${ozet.konular.vize.length})`}
-                  aciklama={dilim === "final" ? "Final kapsamında değil; vizede eksik kalan temel kısımlar planda ön tekrar olarak geliyor." : undefined}
+                  aciklama={dilim === "final" ? "Bunlar da finalde var (ANKUZEF: ara sınav dahil bütün dönem). Bitmemişler planda tam konu, bitirdiklerin kısa tekrar olarak geliyor." : undefined}
                   konular={ozet.konular.vize}
                   buHafta={ozet.buHafta}
                   acik={acik}

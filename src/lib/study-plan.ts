@@ -32,6 +32,8 @@ export interface StudyUnit {
   tahmini_dakika: number;
   soru_degeri: number;
   konu_no: number | null;
+  /** Konunun okunacak metninin sayfa sayısı (v19); büyüklük buradan. */
+  sayfa?: number | null;
 }
 
 export interface UnitProgress {
@@ -241,7 +243,8 @@ export function buildStudyPlan(args: {
   const { units, ilerleme, oturumlar, sinavTarihi } = args;
   const simdi = args.simdi ?? new Date();
   const dilim = args.dilim ?? "vize";
-  const dilimUnits = units.filter((u) => u.tip === "konu" && u.dilim === dilim);
+  // Final ara sınav dahil bütün dönemi kapsar (ANKUZEF, 2 Aralık).
+  const dilimUnits = units.filter((u) => u.tip === "konu" && (dilim === "final" ? u.dilim != null : u.dilim === "vize"));
   const durumlar = dersDurumlari(dilimUnits, ilerleme);
   const kalanDakika = durumlar.reduce((n, d) => n + d.kalan_dakika, 0);
   const gun = kalanGun(sinavTarihi, simdi);

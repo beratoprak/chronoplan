@@ -10,17 +10,20 @@
 //   bos_gun    — "şu gün çalışamam" → o gün planda boş
 //   hafif_gun  — "şu gün az vaktim var" → o gün tek ders, yarım iş
 //   kisit_kaldir — önceki boş/hafif gün kararını kaldırır
+//   hiz        — "bu dersin konuları uzun/kısa sürüyor" → dersin hız çarpanı
+//                (v19, karar A: büyüklük sayfadan, sonra Bera'nın hızıyla)
 // Yapamadıkları: konu ya da ders bırakmak, sınav tarihini değiştirmek (v5 kuralı).
 
 import { addDays, format, parseISO } from "date-fns";
 import type { Adimlar } from "./ilerleme";
 
-export type EylemTuru = "bitti" | "bos_gun" | "hafif_gun" | "kisit_kaldir";
+export type EylemTuru = "bitti" | "bos_gun" | "hafif_gun" | "kisit_kaldir" | "hiz";
 
 export type Eylem =
   | { tur: "bitti"; unit_id: string; baslik: string; ders_kodu: string; onceki?: Adimlar | null }
   | { tur: "bos_gun" | "hafif_gun"; tarih: string; neden?: string; onceki?: { tur: "bos" | "hafif"; neden?: string | null } | null }
-  | { tur: "kisit_kaldir"; tarih: string; onceki?: { tur: "bos" | "hafif"; neden?: string | null } | null };
+  | { tur: "kisit_kaldir"; tarih: string; onceki?: { tur: "bos" | "hafif"; neden?: string | null } | null }
+  | { tur: "hiz"; ders_kodu: string; ad: string; yon: "uzun" | "kisa"; onceki?: number | null; yeni?: number };
 
 export interface SohbetMesaji {
   id: string;
@@ -41,8 +44,10 @@ export const BEYIN_SEMASI = {
       items: {
         type: "object",
         properties: {
-          tur: { type: "string", enum: ["bitti", "bos_gun", "hafif_gun", "kisit_kaldir"] },
+          tur: { type: "string", enum: ["bitti", "bos_gun", "hafif_gun", "kisit_kaldir", "hiz"] },
           unit_id: { type: "string", description: "bitti için: listedeki konu kimliği" },
+          ders_kodu: { type: "string", description: "hiz için: dersin kodu (listeden)" },
+          yon: { type: "string", enum: ["uzun", "kisa"], description: "hiz için: konular beklenenden uzun mu kısa mı sürüyor" },
           tarih: { type: "string", description: "gün işlemleri için YYYY-MM-DD" },
           neden: { type: "string", description: "kısa, öğrencinin söylediği" },
         },
@@ -59,6 +64,8 @@ export interface SohbetBaglami {
   sinav: { ad: string; tarih: string } | null;
   dersler: {
     kod: string; ad: string; vize: number | null; gereken: number | null; hedef: number;
+    /** Hız çarpanı (1 = sayfa sayısı kadar; >1 uzun sürüyor). */
+    hiz?: number;
     konular: { id: string; baslik: string; bitti: boolean }[];
   }[];
   /** Bugünden itibaren plan günleri, metin olarak. */
@@ -96,15 +103,17 @@ const EYLEM_KURALLARI =
   "- bos_gun: öğrenci belli bir gün çalışamayacağını söylediyse (tarih, önümüzdeki günler listesinden).\n" +
   "- hafif_gun: belli bir gün az vakti olduğunu söylediyse.\n" +
   "- kisit_kaldir: daha önce boş/hafif dediği günü artık çalışabileceğini söylediyse.\n" +
+  "- hiz: öğrenci bir dersin konularının kendisine beklenenden UZUN ya da KISA sürdüğünü söylediyse (ör. 'Matematik konuları çok uzun sürdü', 'İnkılap hızlı bitti'); ders_kodu ve yon (uzun/kisa). Plan o derse daha çok ya da daha az yer ayırır. Tek bir konunun zor olması değil, dersin genel hızı.\n" +
   "Yaptığın her değişikliği cevabında bir cümleyle söyle (ör. 'Türev'i bitti olarak işaretledim, salıyı boş bıraktım; plan yeniden kurulacak'). Değişiklik yoksa eylemler boş liste.";
 
 /** Gemini istemi. `baslat`: öğrenci henüz yazmadı, haftanın sohbetini beyin açar. */
 export function sohbetIstemi(b: SohbetBaglami, yeniMesaj: string | null): { sistem: string; metin: string } {
   const gorev = yeniMesaj == null
-    ? "Görevin: haftanın sohbetini AÇMAK. Geçen haftayı bir iki cümleyle, suçlamadan özetle (aşağıdaki işaretlerden). Sonra öğrenciye en fazla 3 kısa soru sor: bu hafta işaretlemeyi unuttuğu ama bitirdiği konu var mı; önümüzdeki hafta çalışamayacağı ya da az vakti olan gün var mı; zor gelen bir konu oldu mu. Bu mesajda eylem ekleme."
+    ? "Görevin: haftanın sohbetini AÇMAK. Geçen haftayı bir iki cümleyle, suçlamadan özetle (aşağıdaki işaretlerden). Sonra öğrenciye en fazla 3 kısa soru sor: bu hafta işaretlemeyi unuttuğu ama bitirdiği konu var mı; önümüzdeki hafta çalışamayacağı ya da az vakti olan gün var mı; çalıştığı derslerin konuları beklediğinden uzun mu kısa mı sürdü. Bu mesajda eylem ekleme."
     : "Görevin: öğrencinin son mesajına cevap vermek ve söylediklerine göre değişiklikleri istemek. Kısa tut (en fazla 6 cümle). Gerekirse tek bir soruyla bitir.";
   const dersMetni = b.dersler.map((d) =>
     `- ${d.ad} (${d.kod}): ` + (d.gereken != null ? `vize ${d.vize}, finalde en az ${d.gereken} doğru, planın hedefi ${d.hedef}. ` : "vize notu yok. ") +
+    (d.hiz && d.hiz !== 1 ? `Hız çarpanı ${d.hiz} (${d.hiz > 1 ? "konular ona uzun sürüyor" : "konular ona kısa sürüyor"}). ` : "") +
     `Konular: ${d.konular.map((k) => `[${k.id}] ${k.baslik}${k.bitti ? " (bitti)" : ""}`).join("; ")}`).join("\n");
   const metin = [
     `Bugün ${b.bugun} ${gunAdi(b.bugun)}. ${b.sinav ? `Yaklaşan sınav: ${b.sinav.ad}, ${b.sinav.tarih}.` : "Yaklaşan sınav bilinmiyor."}`,
@@ -128,14 +137,19 @@ const TARIH = /^\d{4}-\d{2}-\d{2}$/;
  */
 export function eylemleriDenetle(
   ham: unknown,
-  o: { konular: Map<string, { baslik: string; ders_kodu: string; bitti: boolean }>; bugun: string; sinavTarihi: string | null; kisitlar: Map<string, "bos" | "hafif"> },
+  o: {
+    konular: Map<string, { baslik: string; ders_kodu: string; bitti: boolean }>; bugun: string; sinavTarihi: string | null;
+    kisitlar: Map<string, "bos" | "hafif">;
+    /** Ders kodu → adı (hiz için). */
+    dersler?: Map<string, string>;
+  },
 ): Eylem[] {
   const liste = Array.isArray(ham) ? ham : [];
   const cikti: Eylem[] = [];
   const gorulen = new Set<string>();
   for (const x of liste.slice(0, 20)) {
     if (!x || typeof x !== "object") continue;
-    const e = x as { tur?: string; unit_id?: string; tarih?: string; neden?: string };
+    const e = x as { tur?: string; unit_id?: string; tarih?: string; neden?: string; ders_kodu?: string; yon?: string };
     const neden = typeof e.neden === "string" ? e.neden.slice(0, 120) : undefined;
     if (e.tur === "bitti") {
       const id = konuKimligi(e.unit_id, o.konular);
@@ -143,6 +157,11 @@ export function eylemleriDenetle(
       if (!id || !k || k.bitti || gorulen.has(`b:${id}`)) continue;
       gorulen.add(`b:${id}`);
       cikti.push({ tur: "bitti", unit_id: id, baslik: k.baslik, ders_kodu: k.ders_kodu });
+    } else if (e.tur === "hiz") {
+      const ad = e.ders_kodu ? o.dersler?.get(e.ders_kodu) : undefined;
+      if (!ad || (e.yon !== "uzun" && e.yon !== "kisa") || gorulen.has(`h:${e.ders_kodu}`)) continue;
+      gorulen.add(`h:${e.ders_kodu}`);
+      cikti.push({ tur: "hiz", ders_kodu: e.ders_kodu!, ad, yon: e.yon });
     } else if (e.tur === "bos_gun" || e.tur === "hafif_gun" || e.tur === "kisit_kaldir") {
       const t = e.tarih ?? "";
       if (!TARIH.test(t) || t < o.bugun || (o.sinavTarihi && t >= o.sinavTarihi) || gorulen.has(`g:${t}`)) continue;
@@ -173,10 +192,10 @@ export function konuKimligi(ham: string | undefined, konular: Map<string, unknow
 
 /** Beynin istediği ama uygulanamayan değişiklik sayısı (tekrarlar sayılmaz). */
 export function reddedilenSayisi(ham: unknown, uygulanan: Eylem[]): number {
-  const turler = new Set(["bitti", "bos_gun", "hafif_gun", "kisit_kaldir"]);
+  const turler = new Set(["bitti", "bos_gun", "hafif_gun", "kisit_kaldir", "hiz"]);
   const istenen = new Set((Array.isArray(ham) ? ham : [])
     .filter((x) => x && typeof x === "object" && turler.has((x as { tur?: string }).tur ?? ""))
-    .map((x) => { const e = x as { tur: string; unit_id?: string; tarih?: string }; return `${e.tur}:${e.unit_id ?? ""}:${e.tarih ?? ""}`; }));
+    .map((x) => { const e = x as { tur: string; unit_id?: string; tarih?: string; ders_kodu?: string }; return `${e.tur}:${e.unit_id ?? ""}:${e.tarih ?? ""}:${e.tur === "hiz" ? e.ders_kodu ?? "" : ""}`; }));
   return Math.max(0, istenen.size - uygulanan.length);
 }
 
@@ -192,6 +211,7 @@ export function cevabiTemizle(ham: unknown): string | null {
 export function eylemYazisi(e: Eylem): string {
   const gun = (t: string) => `${format(parseISO(t), "d.MM")} ${gunAdi(t)}`;
   if (e.tur === "bitti") return `${e.baslik} — bitti işaretlendi`;
+  if (e.tur === "hiz") return `${e.ad}: konular ${e.yon === "uzun" ? "uzun sürüyor → plan bu derse daha çok yer ayıracak" : "kısa sürüyor → plan bu derse daha az yer ayıracak"}`;
   if (e.tur === "bos_gun") return `${gun(e.tarih)} boş gün`;
   if (e.tur === "hafif_gun") return `${gun(e.tarih)} hafif gün`;
   return `${gun(e.tarih)} yeniden çalışma günü`;

@@ -79,12 +79,12 @@ describe("vizeden sonra finale geçiş (Faz H)", () => {
     modules: [], questions: [], progress: [],
   } as never;
 
-  it("vize pazarı akşamı kurulan plan final konularıyla", () => {
+  it("vize pazarı akşamı kurulan plan finale göre; final ara sınav dahil bütün dönemi kapsar (ANKUZEF, 2 Aralık)", () => {
     const sonuc = planiHesapla(data, takvim, new Date(2026, 10, 15, 21, 30));
     expect(sonuc?.hafta).toBe("2026-11-16");
     const konular = sonuc!.plan.gunler.flatMap((g) => g.dersler.flatMap((d) => d.parcalar.map((p) => p.unit_id)));
     expect(konular).toContain("f1");
-    expect(konular).not.toContain("v1");
+    expect(konular).toContain("v1");
   });
 
   it("vize haftası içinde hâlâ vize konuları", () => {

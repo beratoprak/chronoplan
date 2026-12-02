@@ -253,10 +253,18 @@ describe("v5: ön tekrar (finalde)", () => {
   const final = (ilerleme = bos) => haftalikPlanKur({ units, ilerleme, sinavTarihi: "2027-01-09", dilim: "final", baslangic: "2026-12-02", bitis: "2026-12-08", gunlukDakika: 60, bosGun: "yok" });
   const mat = (p: ReturnType<typeof haftalikPlanKur>) => p.gunler.flatMap((g) => g.dersler.filter((d) => d.ders_kodu === "AAUF1105").flatMap((d) => d.parcalar));
 
-  it("Matematik'in ilk konusundan önce trigonometri/logaritma ön tekrarı gelir", () => {
+  it("final bütün dönemi kapsar: bitmemiş vize konusu tam konu olarak, kitap sırasıyla gelir (ANKUZEF, 2 Aralık)", () => {
     const m = mat(final());
+    expect(m[0]).toMatchObject({ unit_id: "ybs:unit:AAUF1105:k2" });
+    expect(m[0].on_tekrar).toBeUndefined();
+    expect(m[1].unit_id).toBe("ybs:unit:AAUF1105:k5");
+  });
+
+  it("bitmiş vize konusu kısa tekrar olarak kendi sırasında gelir; Fonksiyonlar'ınki trigonometri/logaritma", () => {
+    const hakim = new Map<string, UnitProgress>([["ybs:unit:AAUF1105:k2", { unit_id: "ybs:unit:AAUF1105:k2", durum: "hakim", gercek_dakika: 0, adimlar: { hakim: "2026-11-10T00:00:00Z" } }]]);
+    const m = mat(final(hakim));
     expect(m[0]).toMatchObject({ unit_id: "ybs:unit:AAUF1105:k2", on_tekrar: true });
-    expect(m[0].baslik).toMatch(/Ön tekrar/);
+    expect(m[0].baslik).toMatch(/trigonometri/);
     expect(m[1].unit_id).toBe("ybs:unit:AAUF1105:k5");
   });
 

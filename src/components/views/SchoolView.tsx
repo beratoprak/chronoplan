@@ -21,6 +21,7 @@ import { araliktakiPlan, enYakinSinav, haftaninPlani, parcaNotu, PLAN_KAYNAGI, p
 import { hedefHafta } from "@/lib/haftalik-plan";
 import { dersOzetleri, durumTablosu, planTarihleri } from "@/lib/ders-paneli";
 import { NotListesi } from "@/components/school/NotListesi";
+import { kapsamda } from "@/lib/final-hedef";
 import { BeyinSohbeti } from "@/components/school/BeyinSohbeti";
 import { DurumGrafigi } from "@/components/school/DurumGrafigi";
 import { ADIMLAR, ilerlemeKatsayisi, mevcutAdimHaritasi } from "@/lib/ilerleme";
@@ -286,7 +287,7 @@ export function SchoolView() {
   }, [data.units, data.sessions, progressMap, examEvent?.date, aktifSinav?.dilim]);
 
   /** Sınav kapsamında henüz "Hakimim" denmemiş konu sayısı (saat yerine, 26 Ekim). */
-  const kalanKonu = useMemo(() => data.units.filter((u) => u.tip === "konu" && u.dilim === (aktifSinav?.dilim ?? "vize")
+  const kalanKonu = useMemo(() => data.units.filter((u) => u.tip === "konu" && kapsamda(u, aktifSinav?.dilim ?? "vize")
     && ilerlemeKatsayisi(progressMap.get(u.id), adimHaritasi.get(u.id) ?? ADIMLAR) < 1).length,
   [data.units, progressMap, adimHaritasi, aktifSinav?.dilim]);
 

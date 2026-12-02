@@ -22,7 +22,7 @@ import { buildSchoolDemoData } from "@/lib/school-data";
 import { araliktakiPlan, gununPlani, planAraligi, planEtkinlikId, planiHesapla, type PlanSatiri } from "@/lib/haftalik-plan-kayit";
 import { konuBitti, konuSirasi, planTarihleri } from "@/lib/ders-paneli";
 import { ADIMLAR, type Adim } from "@/lib/ilerleme";
-import { ON_TEKRAR_ADIMI, onTekrarBitti } from "@/lib/final-hedef";
+import { kapsamda, ON_TEKRAR_ADIMI, ON_TEKRARLAR, onTekrarBitti } from "@/lib/final-hedef";
 import type { PlanParcasi } from "@/lib/haftalik-plan";
 import { eksikKonular, gununSorulari, konuAdi, tekrarSorulari } from "@/lib/gun-sayfasi";
 import { AltBaslik, Bos, Foy, KonuBasligi, SoruAkisi, useKonuCalisma, type Ortak } from "./KonuFoyu";
@@ -281,9 +281,11 @@ function parcaCumlesi(p: PlanParcasi): string | null {
 }
 
 /**
- * Ön tekrar (v5, 2 Aralık): vizede eksik kalan temel kısım. Föy vize
- * konusunun malzemesiyle açılır ama konunun dört adımına dokunulmaz; bitince
- * "Ön tekrarı bitirdim" ile `ontekrar` işareti yazılır ve plan bir daha koymaz.
+ * Kısa tekrar (v5, 2 Aralık): finalde, vizeden önce bitmiş vize konusu
+ * (Bera: "kısa tekrar olarak gelsin"). Matematik Fonksiyonlar'ın tekrarı
+ * trigonometri/logaritma/üstel odaklı. Föy vize konusunun malzemesiyle açılır
+ * ama konunun dört adımına dokunulmaz; bitince `ontekrar` işareti yazılır ve
+ * plan bir daha koymaz.
  */
 function OnTekrarBolumu({ parca, ilk, ...o }: Ortak & { parca: PlanParcasi; ilk: boolean }) {
   const [malzeme, setMalzeme] = useState(false);
@@ -293,8 +295,9 @@ function OnTekrarBolumu({ parca, ilk, ...o }: Ortak & { parca: PlanParcasi; ilk:
     <div className={ilk ? "mt-1" : "mt-5 pt-4"} style={ilk ? undefined : { borderTop: "0.5px solid var(--border-default)" }}>
       <h3 className="text-[15px] lg:text-[19px] font-medium leading-snug">{parca.baslik}</h3>
       <p className="text-[12px] lg:text-[14px] mt-1 leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-        Vizede bu kısım eksik kaldı; final konuları bunun üstüne kuruluyor. Bütün konuyu baştan çalışman gerekmiyor:
-        {unit ? ` "${konuAdi(unit.baslik)}" konusunun` : " vize konusunun"} malzemesinden yalnız bu kısmı tekrar et, birkaç soru çöz.
+        {ON_TEKRARLAR.some((x) => x.unit_id === parca.unit_id)
+          ? <>Vizede bu kısım eksik kaldı ve finalde yine soruluyor. Bütün konuyu baştan çalışman gerekmiyor:{unit ? ` "${konuAdi(unit.baslik)}" konusunun` : " vize konusunun"} malzemesinden yalnız bu kısmı tekrar et, birkaç soru çöz.</>
+          : <>Bu konuyu vizeden önce bitirdin; final ara sınav dahil bütün dönemi kapsadığı için yine soruluyor. Baştan okuma: çıkmış sorularını çöz, takıldığın yere {unit ? `"${konuAdi(unit.baslik)}"` : "konunun"} malzemesinden bak.</>}
       </p>
       <div className="flex items-center gap-2 mt-3 flex-wrap">
         <button
@@ -302,7 +305,7 @@ function OnTekrarBolumu({ parca, ilk, ...o }: Ortak & { parca: PlanParcasi; ilk:
           disabled={o.salt || o.mesgul === parca.unit_id}
           className={`cp-btn min-h-11 ${bitti ? "cp-btn-ghost" : "cp-btn-primary"} disabled:opacity-50`}
         >
-          {bitti ? "Ön tekrar bitti ✓ (geri al)" : "Ön tekrarı bitirdim"}
+          {bitti ? "Tekrar bitti ✓ (geri al)" : "Tekrarı bitirdim"}
         </button>
         <button onClick={() => setMalzeme(!malzeme)} aria-expanded={malzeme} className="cp-btn cp-btn-ghost min-h-11 text-[12px]">
           <ChevronRight size={13} className="transition-transform" style={{ transform: malzeme ? "rotate(90deg)" : undefined }} />
@@ -383,7 +386,7 @@ function EsikUstuBolumu({ dersKodu, parcalar, ileriPlan, tarih, ...o }: Ortak & 
     const dilim = o.unitById.get(parcalar.find((p) => !p.on_tekrar)?.unit_id ?? parcalar[0]?.unit_id ?? "")?.dilim ?? "vize";
     const planli = planTarihleri(ileriPlan, tarih);
     const bugun = new Set(parcalar.map((p) => p.unit_id));
-    const kapsam = o.data.units.filter((u) => u.tip === "konu" && u.ders_kodu === dersKodu && u.dilim === dilim);
+    const kapsam = o.data.units.filter((u) => u.tip === "konu" && u.ders_kodu === dersKodu && kapsamda(u, dilim === "final" ? "final" : "vize"));
     const bitti = (id: string) => konuBitti(o.ilerleme.get(id), o.adimHaritasi.get(id) ?? ADIMLAR);
     return {
       liste: kapsam.filter((u) => !bugun.has(u.id) && !planli.has(u.id) && !bitti(u.id)).sort(konuSirasi),

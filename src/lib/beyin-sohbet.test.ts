@@ -93,3 +93,16 @@ describe("bozuk kimlik onarımı (2 Aralık kuru denemesi)", () => {
     expect(eylemleriDenetle([{ tur: "bitti", unit_id: "ybs:unit:AAUF1105:k5Endpoint" }], o)).toHaveLength(1);
   });
 });
+
+describe("hız (v19: 'uzun/kısa sürüyor')", () => {
+  const d = { ...o, dersler: new Map([["AAUF1105", "Matematik I"]]) };
+  it("bilinen ders ve geçerli yön kabul edilir; bilinmeyen ders ya da yön düşer", () => {
+    expect(eylemleriDenetle([{ tur: "hiz", ders_kodu: "AAUF1105", yon: "uzun" }], d)).toEqual([{ tur: "hiz", ders_kodu: "AAUF1105", ad: "Matematik I", yon: "uzun" }]);
+    expect(eylemleriDenetle([{ tur: "hiz", ders_kodu: "YOK", yon: "uzun" }, { tur: "hiz", ders_kodu: "AAUF1105", yon: "cok" }], d)).toEqual([]);
+  });
+  it("yazısı saat söylemez", () => {
+    const y = eylemYazisi({ tur: "hiz", ders_kodu: "AAUF1105", ad: "Matematik I", yon: "uzun" });
+    expect(y).toMatch(/Matematik I: konular uzun sürüyor/);
+    expect(y).not.toMatch(/saat|dakika|dk/);
+  });
+});
