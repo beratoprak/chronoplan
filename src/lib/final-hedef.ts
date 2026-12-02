@@ -126,3 +126,9 @@ export function boyutla<T extends { ders_kodu: string; tahmini_dakika: number; s
     return { ...u, tahmini_dakika: Math.max(10, Math.round(dakika * hiz)) };
   });
 }
+
+// ── Yalnız soru dersleri (Bera, 2 Aralık) ─────────────────────────────
+// "İngilizceyi kaldır, sınava az bir gün kala çıkmış çözsem yeter." Bu
+// dersler konu günü almaz; yalnız sınavdan önceki son gün, soru tekrarı
+// olarak gelir. Bera'nın açık kararıyla v5 "bütün konular" kuralının istisnası.
+export const YALNIZ_SORU_DERSLER = new Set(["AYDİ111"]);

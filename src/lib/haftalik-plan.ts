@@ -27,6 +27,8 @@
 //    tekrar" olarak (Bera, 2 Aralık) kitap sırasındaki yerinde gelir.
 //    Matematik'in Fonksiyonlar tekrarı trigonometri/logaritma/üstel odaklıdır.
 //    Konu büyüklüğü sayfa + Bera'nın hızı (`final-hedef.ts` `boyutla`, çağıran uygular).
+// 10. Yalnız soru dersleri (İngilizce; Bera, 2 Aralık): konu günü yok, yalnız
+//    sınavdan önceki son gün çıkmış soru tekrarı.
 //    Oturumlar biliniyorsa sınavdan önceki gün o günün bütün dersleri tekrar
 //    edilir, ilk sınav gününün öğleden sonrası ertesi günün dersleri.
 //
@@ -35,7 +37,7 @@
 import { addDays, differenceInCalendarDays, format, parseISO } from "date-fns";
 import { type StudyUnit, type UnitProgress } from "./study-plan";
 import { ADIMLAR, ilerlemeKatsayisi } from "./ilerleme";
-import { kapsamda, KISA_TEKRAR_ORANI, ON_TEKRARLAR, onTekrarBitti, VARSAYILAN_HEDEF } from "./final-hedef";
+import { kapsamda, KISA_TEKRAR_ORANI, ON_TEKRARLAR, onTekrarBitti, VARSAYILAN_HEDEF, YALNIZ_SORU_DERSLER } from "./final-hedef";
 
 /** Sınava bu kadar gün kala son düzlük planı kurulur. */
 export const SON_DUZLUK_GUNU = 14;
@@ -344,8 +346,9 @@ export function haftalikPlanKur(g: PlanGirdisi): HaftalikPlan {
   let W = calismaGunleri(tekrarGunu).length;
 
   // v5: sınavın bütün konuları (finalde bitmiş vize konuları kısa tekrar). Konu seçilmez.
-  const onTekrarlar = g.dilim === "final" ? kisaTekrarKuyrugu(units, g.ilerleme) : [];
-  const dersler = dersHalleri(units, g.ilerleme, { zorluk: g.zorluk, onTekrarlar });
+  const konuUnits = units.filter((u) => !YALNIZ_SORU_DERSLER.has(u.ders_kodu));
+  const onTekrarlar = g.dilim === "final" ? kisaTekrarKuyrugu(konuUnits, g.ilerleme) : [];
+  const dersler = dersHalleri(konuUnits, g.ilerleme, { zorluk: g.zorluk, onTekrarlar });
   const tamamiIcin = dersler.reduce((n, d) => n + d.toplamKalan, 0);
   // Sıkışma: son düzlükte bütün iş günlere sığmıyor (tekrar günü dışarıdan sabitlenmediyse).
   const kurtarma = sonDuzluk && g.tekrarGunu == null && tamamiIcin > 0 && (W <= 0 || tamamiIcin / W > TAVAN_DK * 0.8);
@@ -379,8 +382,11 @@ export function haftalikPlanKur(g: PlanGirdisi): HaftalikPlan {
   const gunler: PlanGunu[] = [];
   let dun = new Set<string>();
   let bitenTekrar = 0;
-  const genelSira = tekrarSirasi(units, g.ilerleme, undefined, Infinity, hedefler);
-  const sinavTekrari = tekrarSirasi(units, g.ilerleme, g.oturumlar, tekrarGunu * tekrarAdedi, hedefler);
+  const yalnizSoru = (k: string) => YALNIZ_SORU_DERSLER.has(k);
+  const genelSira = tekrarSirasi(units, g.ilerleme, undefined, Infinity, hedefler).filter((k) => !yalnizSoru(k));
+  const sinavTekrari = tekrarSirasi(units, g.ilerleme, g.oturumlar, tekrarGunu * tekrarAdedi, hedefler).filter((k) => !yalnizSoru(k));
+  /** Yalnız soru dersleri sınavdan önceki son gün eklenir. */
+  const sonGunSorulari = Array.from(new Set(units.map((u) => u.ders_kodu))).filter(yalnizSoru).sort();
   for (let d = ilk; d <= son; d = addDays(d, 1)) {
     const tarih = tarihStr(d);
     const sinavaGun = differenceInCalendarDays(sinav, d);
@@ -398,14 +404,16 @@ export function haftalikPlanKur(g: PlanGirdisi): HaftalikPlan {
     }
     const sinavGunuDersleri = kurtarma && sinavaGun === 1 ? oturumDersleri(g.sinavTarihi) : [];
     if (sinavGunuDersleri.length) {
-      // Sıkışma, oturumlar biliniyor: sınavdan önceki gün o sabahın bütün dersleri.
-      gunler.push({ tarih, tur: "tekrar", dersler: tekrarSatirlari(sinavGunuDersleri) });
+      // Sıkışma, oturumlar biliniyor: sınavdan önceki gün o sabahın bütün dersleri (yalnız soru dersleri dahil).
+      gunler.push({ tarih, tur: "tekrar", dersler: tekrarSatirlari(Array.from(new Set([...sinavGunuDersleri, ...sonGunSorulari]))) });
       dun = new Set();
       continue;
     }
     if (sinavaGun <= tekrarGunu) {
       // Gün sırası sınava uzaklıktan: hafta ortasında yeniden planlansa da aynı gün aynı dersler.
-      gunler.push({ tarih, tur: "tekrar", dersler: tekrarDersleri(units, tekrarGunu - sinavaGun, tekrarAdedi, sinavTekrari) });
+      const satirlar = tekrarDersleri(units, tekrarGunu - sinavaGun, tekrarAdedi, sinavTekrari);
+      if (sinavaGun === 1) satirlar.push(...tekrarSatirlari(sonGunSorulari));
+      gunler.push({ tarih, tur: "tekrar", dersler: satirlar });
       dun = new Set();
       continue;
     }

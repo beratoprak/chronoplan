@@ -22,7 +22,7 @@ import { buildSchoolDemoData } from "@/lib/school-data";
 import { araliktakiPlan, gununPlani, planAraligi, planEtkinlikId, planiHesapla, type PlanSatiri } from "@/lib/haftalik-plan-kayit";
 import { konuBitti, konuSirasi, planTarihleri } from "@/lib/ders-paneli";
 import { ADIMLAR, type Adim } from "@/lib/ilerleme";
-import { kapsamda, ON_TEKRAR_ADIMI, ON_TEKRARLAR, onTekrarBitti } from "@/lib/final-hedef";
+import { kapsamda, ON_TEKRAR_ADIMI, ON_TEKRARLAR, onTekrarBitti, YALNIZ_SORU_DERSLER } from "@/lib/final-hedef";
 import type { PlanParcasi } from "@/lib/haftalik-plan";
 import { eksikKonular, gununSorulari, konuAdi, tekrarSorulari } from "@/lib/gun-sayfasi";
 import { AltBaslik, Bos, Foy, KonuBasligi, SoruAkisi, useKonuCalisma, type Ortak } from "./KonuFoyu";
@@ -234,7 +234,9 @@ function GunSayfasiIcerik({ tarih }: { tarih: string }) {
                   Ders {i + 1}{satir.tur === "tekrar" ? " · tekrar" : ` · ${satir.parcalar.length} konu`}
                 </p>
                 <h2 className="text-[17px] lg:text-[24px] font-semibold leading-snug">{dersAdi(kod)}</h2>
-                {satir.tur === "tekrar"
+                {satir.tur === "tekrar" && YALNIZ_SORU_DERSLER.has(kod)
+                  ? <YalnizSoruBolumu dersKodu={kod} {...ortak} />
+                  : satir.tur === "tekrar"
                   ? <TekrarBolumu parcalar={satir.parcalar.filter((p) => !bugunKonular.has(p.unit_id))} dersKodu={kod} {...ortak} />
                   : satir.parcalar.map((p, j) => p.on_tekrar
                     ? <OnTekrarBolumu key={`on-${p.unit_id}`} parca={p} ilk={j === 0} {...ortak} />
@@ -325,6 +327,25 @@ function KonuFoyuBolumu({ parca, ilk, ...o }: Ortak & { parca: PlanParcasi; ilk:
       {(() => { const c = parcaCumlesi(parca); return c && <p className="text-[12px] lg:text-[14px] mt-1" style={{ color: "var(--text-tertiary)" }}>{c}</p>; })()}
       <Foy unitId={parca.unit_id} butce={parca.dakika} bitiyor={parca.bitiyor} kurtarma={parca.kurtarma} {...o} />
     </div>
+  );
+}
+
+/**
+ * Yalnız soru dersi (İngilizce; Bera, 2 Aralık: "sınava az bir gün kala
+ * çıkmış çözsem yeter"): konu listesi yok, yalnız sorular.
+ */
+function YalnizSoruBolumu({ dersKodu, ...o }: Ortak & { dersKodu: string }) {
+  const sorular = useMemo(() => o.data.questions.filter((q) => q.ders_kodu === dersKodu), [o.data.questions, dersKodu]);
+  return (
+    <>
+      <p className="text-[12px] lg:text-[14px] mt-1" style={{ color: "var(--text-tertiary)" }}>
+        Bu derste konu çalışmıyorsun (senin kararın); sınavdan önce yalnız soru çöz.
+      </p>
+      <AltBaslik>Sorular</AltBaslik>
+      {sorular.length
+        ? <SoruAkisi sorular={sorular} denemeler={o.data.attempts} salt={o.salt} onSoru={o.onSoru} sirala={tekrarSorulari} />
+        : <Bos>Sistemde bu dersin çıkmış sorusu yok. OYS → Sınav İşlemleri'nden vize soru kitapçığını (B) ve cevap anahtarını aç, soruları baştan çöz.</Bos>}
+    </>
   );
 }
 

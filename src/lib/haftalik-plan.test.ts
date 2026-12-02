@@ -177,7 +177,7 @@ describe("sıkışma: bütün konular günlere sığmıyor (v5)", () => {
   });
 });
 
-describe("v5: yabancı dil ve kısa dersler de plana girer; oturumlar", () => {
+describe("v5: kısa dersler plana girer, İngilizce yalnız son gün soru (Bera, 2 Aralık); oturumlar", () => {
   const k = (id: string, ders: string, no: number, dakika: number, katman: "cekirdek" | "kultur") => ({ ...u(id, ders, no, dakika, 4), katman });
   const units: StudyUnit[] = [
     ...["C1", "C2", "C3"].flatMap((d) => [1, 2, 3, 4, 5].map((n) => k(`${d}-${n}`, d, n, 150, "cekirdek"))),
@@ -193,10 +193,15 @@ describe("v5: yabancı dil ve kısa dersler de plana girer; oturumlar", () => {
   const p = haftalikPlanKur(temel(units, { baslangic: "2026-11-09", bitis: "2026-11-15", oturumlar }));
   const gun = (t: string) => p.gunler.find((g) => g.tarih === t)!;
 
-  it("bütün dersler ve bütün konular planda", () => {
+  it("İngilizce dışında bütün konular planda; İngilizce'ye konu günü yok", () => {
     expect(p.mod).toBe("kurtarma");
     const pl = new Set(p.gunler.flatMap((g) => g.dersler.filter((d) => d.tur === "konu").flatMap((d) => d.parcalar.map((x) => x.unit_id))));
-    for (const x of units) expect(pl.has(x.id)).toBe(true);
+    for (const x of units) expect(pl.has(x.id)).toBe(x.ders_kodu !== "AYDİ111");
+  });
+
+  it("İngilizce yalnız sınavdan önceki son gün, tekrar (soru) olarak", () => {
+    const gunleri = p.gunler.filter((g) => g.dersler.some((d) => d.ders_kodu === "AYDİ111"));
+    expect(gunleri.map((g) => [g.tarih, g.dersler.find((d) => d.ders_kodu === "AYDİ111")!.tur])).toEqual([["2026-11-13", "tekrar"]]);
   });
 
   it("her ders, konuları sınavından önce biter", () => {
@@ -243,6 +248,15 @@ describe("v5: beyin sohbetinden gün kısıtları", () => {
   });
 });
 
+describe("İngilizce: normal son düzlükte de yalnız son gün (Bera, 2 Aralık)", () => {
+  const units = [...["A", "B"].flatMap((d) => [1, 2].map((n) => u(`${d}${n}`, d, n, 30))), ...[1, 2, 3].map((n) => u(`AYDİ111-${n}`, "AYDİ111", n, 30))];
+  const p = haftalikPlanKur(temel(units, { baslangic: "2026-11-02", bitis: "2026-11-15" }));
+  it("konu günü yok, sınavdan önceki gün tekrar satırı var", () => {
+    expect(p.gunler.some((g) => g.dersler.some((d) => d.ders_kodu === "AYDİ111" && d.tur === "konu"))).toBe(false);
+    expect(p.gunler.filter((g) => g.dersler.some((d) => d.ders_kodu === "AYDİ111")).map((g) => g.tarih)).toEqual(["2026-11-13"]);
+  });
+});
+
 describe("v5: ön tekrar (finalde)", () => {
   const f = (id: string, ders: string, no: number, dilim: "vize" | "final"): StudyUnit => ({ ...u(id, ders, no, 60), dilim });
   const units = [
@@ -284,15 +298,16 @@ describe("v5: ön tekrar (finalde)", () => {
 describe("haftalık planlayıcı — gerçek 9 ders", () => {
   const units = gercekBirimler as StudyUnit[];
 
-  it("5 Ekim'den sınava kadar 9 dersin hepsi plana giriyor, kırıntı yok", () => {
+  it("5 Ekim'den sınava kadar 8 dersin hepsi konu günü alıyor (İngilizce yalnız son gün soru), kırıntı yok", () => {
     const p = haftalikPlanKur({ units, ilerleme: bos, sinavTarihi: "2026-11-14", dilim: "vize", baslangic: "2026-10-05", bitis: "2026-11-13" });
     const calisma = p.gunler.filter((g) => g.tur === "calisma");
     expect(calisma.length).toBeGreaterThanOrEqual(30);
     const dersler = new Set(calisma.flatMap((g) => g.dersler.map((d) => d.ders_kodu)));
-    expect(dersler.size).toBe(9);
-    // İlk iki hafta dokuz dersin hepsi en az bir kez geliyor.
+    expect(dersler.size).toBe(8);
+    expect(dersler.has("AYDİ111")).toBe(false);
+    // İlk iki hafta sekiz dersin hepsi en az bir kez geliyor.
     const ilk = new Set(calisma.slice(0, 12).flatMap((g) => g.dersler.map((d) => d.ders_kodu)));
-    expect(ilk.size).toBe(9);
+    expect(ilk.size).toBe(8);
     for (const g of calisma) for (const d of g.dersler) for (const x of d.parcalar) expect(x.dakika).toBeGreaterThanOrEqual(10);
   });
 });
