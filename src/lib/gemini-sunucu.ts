@@ -3,7 +3,11 @@
 // sırayla denenir; meşgul (503) ya da kotası dolan (429) modelde sıradakine
 // geçilir. Yanıt JSON şemasıyla istenir. Anahtar (GEMINI_API_KEY) tarayıcıya gitmez.
 
-export const MODELLER = ["gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
+// 22 Aralık 2026 (Bera): önce en ucuz yeni model. gemini-3.5-flash listeden çıktı,
+// Google onu zaten 3.6-flash'a yönlendiriyor.
+export const MODELLER = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"];
+/** Tek modelin en uzun bekleme süresi (ms): 45 sn'lik toplam sürede dört modele de sıra gelir. */
+export const MODEL_SURESI = 11000;
 const KOK = "https://generativelanguage.googleapis.com/v1beta";
 
 export class GeminiHatasi extends Error {}
@@ -30,7 +34,7 @@ export async function geminiSor<T>(o: {
         method: "POST",
         headers: { "x-goog-api-key": o.anahtar, "content-type": "application/json" },
         body: govde,
-        signal: AbortSignal.timeout(Math.min(kalan, 30000)),
+        signal: AbortSignal.timeout(Math.min(kalan, MODEL_SURESI)),
       });
     } catch (e) {
       hatalar.push(`${model}: ${e instanceof Error ? e.name : "ağ"}`);
