@@ -65,4 +65,4 @@ There are 265 unit tests. They cover the planner, merge rules, recurring events,
 
 ## About
 
-Built by [Bera Toprak](https://github.com/beratoprak), co-founder of [Eskiz Studio](https://eskizstudio.com.tr).
+Built by [Bera Toprak](https://github.com/beratoprak), co-founder of Eskiz Studio.
