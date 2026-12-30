@@ -1,6 +1,6 @@
 # Epoche
 
-An offline-first planner for tasks, calendar and notes, with a study module that builds a weekly revision plan. I built it for my own university schedule and use it as an installed web app.
+An offline-first planner for tasks, calendar and notes, with a study module that builds a weekly revision plan. I built it for my own week and use it as an installed web app.
 
 **[Open the demo](https://chronoplan-three.vercel.app/demo)** (sample data, no sign-in). The interface is in Turkish.
 
